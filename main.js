@@ -16,8 +16,9 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 const CONFIG = {
   assetBase: "https://deengao.github.io/2026Service/assets/",
   models: [
-    { name: "Garrosh", file: "garrosh.glb", x: -1.45, rotY: 0.35, scale: 1 },
-    { name: "Butcher", file: "butcher.glb", x: 1.45, rotY: -0.35, scale: 1 },
+    // target heights + centering copied from the working 2026 site
+    { name: "Garrosh", file: "garrosh.glb", x: -1.6, rotY: 0.3, height: 2.2 },
+    { name: "Butcher", file: "butcher.glb", x: 1.6, rotY: -0.3, height: 2.0 },
   ],
   goal: 27, // collect 27 stars for 2027 (2026 was 200 meats)
   // Placeholder verse arc — replace with final wording.
@@ -58,12 +59,12 @@ function layout() {
   camera.aspect = aspect;
   if (aspect < 1) {
     camera.fov = 52;
-    camera.position.set(0, 3.1, 14.5);
+    camera.position.set(0, 3.4, 15);
     camera.lookAt(0, 1.7, 0);
   } else {
-    camera.fov = 46;
-    camera.position.set(0, 2.4, 10.5);
-    camera.lookAt(0, 1.5, 0);
+    camera.fov = 50;
+    camera.position.set(0, 2.9, 11.5);
+    camera.lookAt(0, 1.6, 0);
   }
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -120,7 +121,8 @@ function makeTree() {
     g.add(b);
     g.userData.baubles.push(b);
   }
-  g.position.set(0, 0, -2.6);
+  g.position.set(0, 0, -3.4);
+  g.scale.setScalar(1.2);
   return g;
 }
 const tree = makeTree();
@@ -225,14 +227,24 @@ for (const m of CONFIG.models) {
     CONFIG.assetBase + m.file,
     (g) => {
       const obj = g.scene;
-      // normalise to ~2.6 units tall regardless of source scale
+      // Same normalize as 2026Service: scale to target height, then
+      // re-center x/z and put feet on the floor. Skipping the centering
+      // leaves the model offset toward the camera, enormous and cropped.
       const box = new THREE.Box3().setFromObject(obj);
-      const h = box.max.y - box.min.y || 1;
-      const s = (2.6 / h) * m.scale;
-      obj.scale.setScalar(s);
-      obj.position.set(m.x, -box.min.y * s, -0.4);
-      obj.rotation.y = m.rotY;
-      scene.add(obj);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      obj.scale.setScalar(m.height / Math.max(0.0001, size.y));
+      const box2 = new THREE.Box3().setFromObject(obj);
+      const center = new THREE.Vector3();
+      box2.getCenter(center);
+      obj.position.y -= box2.min.y;
+      obj.position.x -= center.x;
+      obj.position.z -= center.z;
+      const holder = new THREE.Group();
+      holder.add(obj);
+      holder.position.set(m.x, 0, -0.7);
+      holder.rotation.y = m.rotY;
+      scene.add(holder);
       if (g.animations.length) {
         const mixer = new THREE.AnimationMixer(obj);
         const clip = pickClip(g.animations, ["walk", "idle", "run", "move"]);
