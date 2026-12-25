@@ -227,30 +227,56 @@ for (const m of CONFIG.models) {
     CONFIG.assetBase + m.file,
     (g) => {
       const obj = g.scene;
-      // Same normalize as 2026Service: scale to target height, then
-      // re-center x/z and put feet on the floor. Skipping the centering
-      // leaves the model offset toward the camera, enormous and cropped.
-      const box = new THREE.Box3().setFromObject(obj);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      obj.scale.setScalar(m.height / Math.max(0.0001, size.y));
-      const box2 = new THREE.Box3().setFromObject(obj);
-      const center = new THREE.Vector3();
-      box2.getCenter(center);
-      obj.position.y -= box2.min.y;
-      obj.position.x -= center.x;
-      obj.position.z -= center.z;
       const holder = new THREE.Group();
       holder.add(obj);
-      holder.position.set(m.x, 0, -0.7);
       holder.rotation.y = m.rotY;
       scene.add(holder);
+
+      let mixer = null;
       if (g.animations.length) {
-        const mixer = new THREE.AnimationMixer(obj);
+        mixer = new THREE.AnimationMixer(obj);
         const clip = pickClip(g.animations, ["walk", "idle", "run", "move"]);
         if (clip) mixer.clipAction(clip).play();
         mixers.push(mixer);
+        mixer.update(0.01); // pose the skeleton before measuring
       }
+
+      // Fit by RENDERED size. Box3.setFromObject ignores skinning bones,
+      // so it under-measures these models and they render enormous.
+      // SkinnedMesh.computeBoundingBox() accounts for the bones.
+      const renderedBox = () => {
+        scene.updateMatrixWorld(true);
+        const union = new THREE.Box3();
+        let any = false;
+        obj.traverse((o) => {
+          if (!o.isMesh) return;
+          let b = null;
+          if (o.isSkinnedMesh && o.computeBoundingBox) {
+            o.computeBoundingBox();
+            b = o.boundingBox;
+          } else if (o.geometry) {
+            o.geometry.computeBoundingBox();
+            b = o.geometry.boundingBox;
+          }
+          if (b && !b.isEmpty()) {
+            union.union(b.clone().applyMatrix4(o.matrixWorld));
+            any = true;
+          }
+        });
+        return any ? union : new THREE.Box3().setFromObject(obj);
+      };
+
+      let box = renderedBox();
+      let size = new THREE.Vector3();
+      box.getSize(size);
+      if (size.y > 0.0001) holder.scale.setScalar(m.height / size.y);
+
+      box = renderedBox();
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      holder.position.x += m.x - center.x;
+      holder.position.y += -box.min.y;
+      holder.position.z += -0.7 - center.z;
     },
     (xhr) => reportProgress(m.file, xhr.loaded),
     () => { /* manager.onError shows fallback; primitives still playable */ }
