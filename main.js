@@ -16,8 +16,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 const CONFIG = {
   assetBase: "https://deengao.github.io/2026Service/assets/",
   models: [
-    { name: "Garrosh", file: "garrosh.glb", x: -1.7, rotY: 0.35, scale: 1 },
-    { name: "Butcher", file: "butcher.glb", x: 1.7, rotY: -0.35, scale: 1 },
+    { name: "Garrosh", file: "garrosh.glb", x: -1.45, rotY: 0.35, scale: 1 },
+    { name: "Butcher", file: "butcher.glb", x: 1.45, rotY: -0.35, scale: 1 },
   ],
   goal: 27, // collect 27 stars for 2027 (2026 was 200 meats)
   // Placeholder verse arc — replace with final wording.
@@ -43,16 +43,32 @@ try {
   $("fallback").classList.remove("isHidden");
   throw e;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.setSize(innerWidth, innerHeight);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070b18);
-scene.fog = new THREE.Fog(0x070b18, 14, 34);
+scene.fog = new THREE.Fog(0x070b18, 18, 40);
 
 const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 2.4, 10.5);
-camera.lookAt(0, 1.5, 0);
+// Portrait phones have a narrow horizontal FOV: pull the camera back
+// and widen it, or Garrosh/Butcher and the stars fall off the sides.
+function layout() {
+  const aspect = innerWidth / innerHeight;
+  camera.aspect = aspect;
+  if (aspect < 1) {
+    camera.fov = 52;
+    camera.position.set(0, 3.1, 14.5);
+    camera.lookAt(0, 1.7, 0);
+  } else {
+    camera.fov = 46;
+    camera.position.set(0, 2.4, 10.5);
+    camera.lookAt(0, 1.5, 0);
+  }
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+layout();
 
 scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x2a2118, 0.95));
 const key = new THREE.DirectionalLight(0xffe6b0, 1.6);
@@ -179,11 +195,16 @@ scene.add(new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: 0xffffff, 
 /* ---------- Garrosh + Butcher (reused GLBs) ---------- */
 const mixers = [];
 const manager = new THREE.LoadingManager();
-manager.onProgress = (_url, loaded, total) => {
-  const pct = total ? Math.round((loaded / total) * 100) : 0;
+// Real byte progress (models are ~62 MB together; item counts would lie).
+const EXPECTED_BYTES = 62_000_000;
+const loadedByFile = {};
+function reportProgress(file, loaded) {
+  loadedByFile[file] = loaded;
+  const sum = Object.values(loadedByFile).reduce((a, b) => a + b, 0);
+  const pct = Math.min(99, Math.round((sum / EXPECTED_BYTES) * 100));
   loaderText.textContent = `Loading Garrosh & Butcher… ${pct}%`;
   loaderBar.style.width = pct + "%";
-};
+}
 manager.onLoad = () => loaderEl.classList.add("isHidden");
 manager.onError = () => {
   loaderEl.classList.add("isHidden");
@@ -219,12 +240,13 @@ for (const m of CONFIG.models) {
         mixers.push(mixer);
       }
     },
-    undefined,
+    (xhr) => reportProgress(m.file, xhr.loaded),
     () => { /* manager.onError shows fallback; primitives still playable */ }
   );
 }
-// safety: never leave the loader up forever on slow mobile data
-setTimeout(() => loaderEl.classList.add("isHidden"), 25000);
+// safety: never leave the loader up forever on slow mobile data;
+// the scene and game are playable behind it either way
+setTimeout(() => loaderEl.classList.add("isHidden"), 20000);
 
 /* ---------- verse crawl (full line, readable, fades as one) ---------- */
 let verseIdx = 0;
@@ -244,14 +266,15 @@ setInterval(showVerse, CONFIG.verseMs);
 
 /* ---------- game: tap falling stars, collect 27, capped ---------- */
 const stars = [];
-const starGeo = new THREE.OctahedronGeometry(0.21);
+const starGeo = new THREE.OctahedronGeometry(0.34);
 const starMat = new THREE.MeshStandardMaterial({ color: 0xffd76a, emissive: 0xcc9500, emissiveIntensity: 0.85 });
 let count = 0, won = false, spawnTimer = 0;
 
 function spawnStar() {
   const s = new THREE.Mesh(starGeo, starMat);
-  s.position.set((Math.random() - 0.5) * 7.5, 6.5 + Math.random() * 2, (Math.random() - 0.5) * 3);
-  s.userData.vy = 0.55 + Math.random() * 0.5;
+  const spread = innerWidth < innerHeight ? 3.6 : 7.5; // keep stars on a portrait screen
+  s.position.set((Math.random() - 0.5) * spread, 6.2 + Math.random() * 1.8, (Math.random() - 0.5) * 2);
+  s.userData.vy = 0.45 + Math.random() * 0.35;
   scene.add(s);
   stars.push(s);
 }
@@ -284,13 +307,20 @@ $("again").addEventListener("click", () => {
   $("hint").classList.remove("isHidden");
 });
 
-const ray = new THREE.Raycaster();
+// Forgiving tap: collect the nearest star within 90px of the finger,
+// not only a pixel-perfect hit on a small moving 3D object.
+const proj = new THREE.Vector3();
 addEventListener("pointerdown", (e) => {
-  if (won) return;
-  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(stars)[0];
-  if (hit) collect(hit.object);
+  if (won || e.target.closest("button, a")) return;
+  let best = null, bestDist = 90;
+  for (const s of stars) {
+    proj.copy(s.position).project(camera);
+    const sx = ((proj.x + 1) / 2) * innerWidth;
+    const sy = ((1 - proj.y) / 2) * innerHeight;
+    const d = Math.hypot(sx - e.clientX, sy - e.clientY);
+    if (d < bestDist) { bestDist = d; best = s; }
+  }
+  if (best) collect(best);
 });
 
 /* ---------- loop / resize ---------- */
@@ -312,7 +342,7 @@ function tick() {
   if (treeStar) treeStar.rotation.y += dt * 1.6;
 
   spawnTimer -= dt;
-  if (!won && spawnTimer <= 0 && stars.length < 7) { spawnStar(); spawnTimer = 0.75; }
+  if (!won && spawnTimer <= 0 && stars.length < 8) { spawnStar(); spawnTimer = 0.65; }
   for (let i = stars.length - 1; i >= 0; i--) {
     const s = stars[i];
     s.position.y -= s.userData.vy * dt;
@@ -323,8 +353,4 @@ function tick() {
 }
 tick();
 
-addEventListener("resize", () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+addEventListener("resize", layout);
