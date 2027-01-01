@@ -6,9 +6,11 @@
    theme-shaped lives in CONFIG below.
 
    This file owns the words and the game state and has no
-   dependencies, so the greeting still works if 3D cannot load.
+   outside dependencies, so the greeting still works if 3D cannot load.
    The 3D world is in scene.js.
    ============================================================ */
+import { createSound } from "./sound.js?v=6";
+
 const CONFIG = {
   // Web-sized copies of the 2026 models (62 MB -> 2 MB), see README.
   assetBase: "assets/",
@@ -26,6 +28,7 @@ const CONFIG = {
     { ref: "NUMBERS 6:24-26", line: "The LORD bless you and keep you; the LORD make his face shine on you." },
   ],
   verseMs: 5200,
+  music: "assets/music.mp3", // same tune as the 2026 site
   // Link for the "Find Eat in HOTS" button. The button stays hidden while this is empty.
   ctaUrl: "",
 };
@@ -47,6 +50,8 @@ function showVerse() {
 }
 showVerse();
 setInterval(showVerse, CONFIG.verseMs);
+
+const sound = createSound({ button: $("sound"), src: CONFIG.music });
 
 /* ---------- where the 3D picture may go: the space the text leaves free ---------- */
 function freeRegion() {
@@ -77,6 +82,7 @@ function collect(star) {
   if (!star || count >= CONFIG.goal) return;
   world.sendToTree(star, count);
   setCount(count + 1);
+  sound.star(count);
 }
 
 function startGame() {
@@ -104,7 +110,7 @@ function startGame() {
 
 /* ---------- 3D world (optional: the greeting stands without it) ---------- */
 try {
-  const { createWorld } = await import("./scene.js?v=5");
+  const { createWorld } = await import("./scene.js?v=6");
   world = createWorld({
     canvas: $("c"),
     config: CONFIG,
@@ -123,7 +129,9 @@ try {
       world.layout(); // the footer just changed height
     },
     onLanded(index) {
-      if (index === CONFIG.goal - 1) setVictory(true);
+      if (index !== CONFIG.goal - 1) return;
+      setVictory(true);
+      sound.victory();
     },
   });
   startGame();
