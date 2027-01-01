@@ -2,17 +2,27 @@
 
 Sequel to [2026Service](https://deengao.github.io/2026Service/): same Garrosh + Butcher 3D assets, new Christmas / New Year theme.
 
-**Status: skeleton. Theme chosen: A. Come and Eat — the 2027 Banquet** (2026-12-25). Garrosh + Butcher arrive through snow to a set table; Christmas → New Year arc: child born → “Come and eat” → blessing. Everything theme-shaped lives in `CONFIG` at the top of `main.js`.
+**Theme: A. Come and Eat — the 2027 Banquet** (chosen 2026-12-25). Garrosh + Butcher arrive through snow to a set table; Christmas → New Year arc: child born → “Come and eat” → blessing.
 
-## Skeleton includes
+## What's here
 
-- Three.js scene: snow, Christmas tree (27 baubles), banquet table, Garrosh + Butcher walking
-- Assets reused from the 2026 site (`assetBase` in `main.js`) — no 62 MB duplication.
-  To self-host: copy `garrosh.glb` / `butcher.glb` into `assets/` and set `assetBase = "assets/"`
-- Loading progress % + visible fallback if 3D fails (fixes 2026 silent black screen)
-- Verse crawl, full line readable (placeholder arc, final wording TBD)
-- Game: tap falling stars, collect **27**, capped at goal, each star lights one tree bauble
-- Victory card with Play again + Find Eat / HOTS CTA (link TBD)
+- `main.js` — words, game state and `CONFIG` (verses, goal, models, button link). No dependencies, so the greeting still shows if 3D cannot load
+- `scene.js` — the Three.js world: snow, tree (27 baubles), banquet table, Garrosh + Butcher walking in. The camera fits the scene into the space the text leaves free, on any screen shape
+- Game: tap falling stars (or press Space), collect **27**. Each star flies to the tree and lights one bauble; the table fills up along the way
+- Respects “reduce motion”; missing models or missing WebGL show a message instead of a black screen
+
+## Still to decide
+
+- Final verse wording: `CONFIG.verses` is a placeholder arc
+- Find Eat / HOTS link: set `CONFIG.ctaUrl`; the button stays hidden until then
+
+## Assets
+
+`assets/garrosh.glb` and `assets/butcher.glb` are web-sized copies of the [2026Service](https://github.com/deengao/2026Service) models: 62 MB → 2 MB.
+Made with glTF-Transform: simplified to 60k triangles each, texture to 1024px WebP, Meshopt compression, `Walking` clip only.
+`assets/share.jpg` is the preview image shown when the link is shared.
+
+After changing `main.js`, `scene.js` or `styles.css`, bump the `?v=` numbers (in `index.html`, and in `main.js` for `scene.js`) so phones fetch the new version.
 
 ## Run locally
 
