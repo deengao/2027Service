@@ -19,8 +19,10 @@ Sequel to [2026Service](https://deengao.github.io/2026Service/): same Garrosh + 
 
 ## Assets
 
-`assets/garrosh.glb` and `assets/butcher.glb` are web-sized copies of the [2026Service](https://github.com/deengao/2026Service) models: 62 MB → 2 MB.
-Made with glTF-Transform: simplified to 60k triangles each, texture to 1024px WebP, Meshopt compression, `Walking` clip only.
+`assets/garrosh.glb` and `assets/butcher.glb` are rebuilt from the [2026Service](https://github.com/deengao/2026Service) originals (62 MB → 4.6 MB together).
+Made in Blender: hidden inner faces removed, about 120k triangles each, a fresh texture layout, and colour (2048px), surface detail and soft shading baked from the full-detail originals. Packed with glTF-Transform (WebP + Meshopt), `Walking` clip only.
+The tree, pines, table and food are built in code in `scene.js`.
+Rendering starts at full sharpness (`MAX_PIXEL_RATIO`) and steps down by itself on devices that cannot keep up.
 `assets/music.mp3` is the 2026 music at its 0.35 volume, baked in because iPhones ignore volume set by a page.
 `assets/share.jpg` is the preview image shown when the link is shared.
 

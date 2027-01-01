@@ -9,10 +9,10 @@
    outside dependencies, so the greeting still works if 3D cannot load.
    The 3D world is in scene.js.
    ============================================================ */
-import { createSound } from "./sound.js?v=6";
+import { createSound } from "./sound.js?v=7";
 
 const CONFIG = {
-  // Web-sized copies of the 2026 models (62 MB -> 2 MB), see README.
+  // Rebuilt from the 2026 models, see README.
   assetBase: "assets/",
   models: [
     { name: "Garrosh", file: "garrosh.glb", x: -2.25, z: 0.2, rotY: 0.4, height: 2.7 },
@@ -110,7 +110,7 @@ function startGame() {
 
 /* ---------- 3D world (optional: the greeting stands without it) ---------- */
 try {
-  const { createWorld } = await import("./scene.js?v=6");
+  const { createWorld } = await import("./scene.js?v=7");
   world = createWorld({
     canvas: $("c"),
     config: CONFIG,
