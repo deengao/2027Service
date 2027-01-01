@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const HORIZON = 0x1c2b4d;
 const SNOW_COUNT = 700;
 const TAP_RADIUS = 90; // px, at least: collect the nearest star to the finger, not only a pixel-perfect hit
+const MAX_PIXEL_RATIO = 2.5; // sharp on phone screens; lowered while running if the device struggles
 const WALK_SPEED = 1.9; // units per second, matched by eye to the walk clip
 
 const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
@@ -38,6 +40,83 @@ const softDot = () => canvasTexture(32, 32, (g) => {
   g.fillRect(0, 0, 32, 32);
 });
 
+const softGlow = () => canvasTexture(64, 64, (g) => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (let i = 0; i <= 8; i++) r.addColorStop(i / 8, `rgba(255,255,255,${(1 - i / 8) ** 2.6})`);
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+});
+
+const woodGrain = () => canvasTexture(512, 256, (g) => {
+  g.fillStyle = "#8a5527";
+  g.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 260; i++) {
+    const y = rand(0, 256), bend = rand(-7, 7);
+    g.strokeStyle = `rgba(${Math.random() < 0.6 ? "52,27,9" : "196,136,74"},${rand(0.08, 0.34)})`;
+    g.lineWidth = rand(0.5, 2.2);
+    g.beginPath();
+    g.moveTo(0, y);
+    g.bezierCurveTo(170, y + bend, 340, y - bend, 512, y);
+    g.stroke();
+  }
+  g.fillStyle = "rgba(30,14,4,.75)"; // gaps between planks
+  for (const y of [63, 127, 191]) g.fillRect(0, y, 512, 2);
+});
+
+const snowBumps = () => {
+  const t = canvasTexture(256, 256, (g) => {
+    const px = g.createImageData(256, 256);
+    for (let i = 0; i < px.data.length; i += 4) px.data.fill(rand(90, 200), i, i + 3), (px.data[i + 3] = 255);
+    g.putImageData(px, 0, 0);
+    g.globalAlpha = 0.5; // soften the noise into small drifts
+    for (const s of [0.5, 0.25, 0.12]) g.drawImage(g.canvas, 0, 0, 256 * s, 256 * s, 0, 0, 256, 256);
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(40, 40);
+  return t;
+};
+
+/* ---------- pine trees: tiers of pointed, drooping, snow-dusted branches ---------- */
+// tiers: [radius, height, base y] from bottom to top
+function pineGeometry(tiers, points, rings) {
+  const pos = [], col = [], idx = [];
+  const dark = new THREE.Color(0x031f12), green = new THREE.Color(0x1c6b38), white = new THREE.Color(0xf2f7ff);
+  const c = new THREE.Color();
+  tiers.forEach(([r, h, y], tier) => {
+    const start = pos.length / 3, n = points * 2;
+    const twist = tier * 1.7;
+    const reach = Array.from({ length: n }, (_, i) => (i % 2 ? rand(0.93, 1.07) : rand(0.68, 0.78)));
+    const dusted = Array.from({ length: n }, (_, i) => (i % 2 ? rand(0, 1) ** 1.6 : 0));
+    // rings run down the outside of the tier; the last one tucks back underneath
+    for (let j = 0; j <= rings + 1; j++) {
+      const under = j > rings;
+      const t = under ? 0.5 : j / rings;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + twist;
+        const tip = i % 2;
+        const rad = r * t * THREE.MathUtils.lerp(1, reach[i], t);
+        const droop = tip ? 0.17 * h * t ** 3 : 0;
+        pos.push(Math.sin(a) * rad, under ? y + h * 0.2 : y + h * (1 - t ** 0.9) - droop, Math.cos(a) * rad);
+        c.copy(dark).lerp(green, under ? 0 : 0.25 + 0.75 * t * (tip ? 1 : 0.45));
+        if (!under) c.lerp(white, dusted[i] * THREE.MathUtils.smoothstep(t, 0.6, 1) * 0.8);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (let j = 0; j <= rings; j++) {
+      for (let i = 0; i < n; i++) {
+        const a = start + j * n + i, b = start + j * n + ((i + 1) % n);
+        idx.push(a, a + n, b, b, a + n, b + n);
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 /* ---------- backdrop: night sky, snowfield, distant pines ---------- */
 function makeBackdrop() {
   const g = new THREE.Group();
@@ -56,48 +135,59 @@ function makeBackdrop() {
     new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false })
   ));
 
-  const ground = mesh(new THREE.CircleGeometry(85, 64), std(0x6a7fae, { roughness: 1 }));
+  const ground = mesh(new THREE.CircleGeometry(85, 64), std(0x6a7fae, { roughness: 1, bumpMap: snowBumps(), bumpScale: 1.5 }));
   ground.rotation.x = -Math.PI / 2;
   ground.castShadow = false;
   g.add(ground);
 
-  const pines = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 3.2, 7), std(0x1b3a44, { flatShading: true }), 46);
-  const m = new THREE.Matrix4();
+  const pineTiers = [[1, 1.5, 0.3], [0.82, 1.35, 1], [0.6, 1.2, 1.7], [0.38, 1, 2.4]];
+  const pines = new THREE.InstancedMesh(pineGeometry(pineTiers, 9, 3), std(0x5f86a8, { vertexColors: true }), 46);
+  const m = new THREE.Matrix4(), spin = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < pines.count; i++) {
     const x = (i / (pines.count - 1) - 0.5) * 56 + rand(-0.6, 0.6);
-    const s = rand(0.7, 1.7);
-    m.makeScale(s, s, s).setPosition(x, 1.5 * s, rand(-20, -11));
+    const size = rand(0.8, 1.7);
+    m.compose(new THREE.Vector3(x, -0.1, rand(-20, -11)), spin.setFromAxisAngle(up, rand(0, 6)), new THREE.Vector3(size, size, size));
     pines.setMatrixAt(i, m);
   }
   g.add(pines);
   return g;
 }
 
+let haloMap;
+function halo(color, size) {
+  haloMap ??= softGlow();
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: haloMap, color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  sprite.scale.setScalar(size);
+  return sprite;
+}
+
 /* ---------- Christmas tree: one bauble per star collected ---------- */
-const TIERS = [ // [radius, height, base y]
-  [1.55, 1.9, 0.5],
-  [1.25, 1.7, 1.45],
-  [0.95, 1.5, 2.35],
-  [0.62, 1.3, 3.2],
-];
+const TIERS = Array.from({ length: 9 }, (_, i) => { // [radius, height, base y]
+  const t = i / 8;
+  return [1.62 - 1.2 * t, 1.25 - 0.3 * t, 0.42 + 3.27 * t];
+});
 const BAUBLE_COLORS = [0xffab1a, 0xe8202c, 0x2f9dff, 0xffe9b0];
 
 function makeTree(goal) {
   const g = new THREE.Group();
-  const green = std(0x1f6b3c, { flatShading: true });
-  const snow = std(0xe6eefc, { flatShading: true });
-  for (const [r, h, y] of TIERS) {
-    g.add(mesh(new THREE.ConeGeometry(r, h, 14), green, 0, y + h / 2, 0));
-    // a cap of snow: the same slope, slightly outside the branches
-    g.add(mesh(new THREE.ConeGeometry(r * 0.42, h * 0.4, 14), snow, 0, y + h * 0.81, 0));
-  }
+  const branches = mesh(pineGeometry(TIERS, 21, 6), std(0xffffff, { vertexColors: true }));
+  g.add(branches);
   g.add(mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.6, 10), std(0x5b3a1e), 0, 0.3, 0));
 
   const topStar = mesh(starGeometry(0.36), starMaterial(), 0, 4.75, 0);
   g.add(topStar);
 
-  const radiusAt = (y) => Math.max(...TIERS.map(([r, h, y0]) => (y < y0 ? 0 : r * (1 - (y - y0) / h))));
-  const sphere = new THREE.SphereGeometry(0.095, 14, 12);
+  // where the branches end, looking in from direction a at height y
+  const ray = new THREE.Raycaster(), from = new THREE.Vector3(), inward = new THREE.Vector3();
+  function surfaceRadius(a, y) {
+    inward.set(-Math.sin(a), 0, -Math.cos(a));
+    ray.set(from.copy(inward).multiplyScalar(-3).setY(y), inward);
+    const hit = ray.intersectObject(branches)[0];
+    return hit ? 3 - hit.distance : 0.3;
+  }
+  const sphere = new THREE.SphereGeometry(0.1, 24, 18);
   const baubles = [];
   for (let i = 0; i < goal; i++) {
     // Zigzag up the side facing the camera, so every bauble is seen.
@@ -108,10 +198,13 @@ function makeTree(goal) {
     const across = back ? 1 - (sweep % 1) : sweep % 1;
     const a = (across - 0.5) * 2.3;
     const y = 0.72 + f * 3.5;
-    const r = radiusAt(y) + 0.03;
-    const b = mesh(sphere, std(0x3d4f6b, { roughness: 0.35 }), Math.sin(a) * r, y, Math.cos(a) * r);
+    const r = surfaceRadius(a, y) + 0.05;
+    const b = mesh(sphere, std(0x3d4f6b, { roughness: 0.25 }), Math.sin(a) * r, y, Math.cos(a) * r);
     b.castShadow = false;
     b.userData.color = BAUBLE_COLORS[i % BAUBLE_COLORS.length];
+    b.userData.halo = halo(b.userData.color, 0.62);
+    b.userData.halo.visible = false;
+    b.add(b.userData.halo);
     g.add(b);
     baubles.push(b);
   }
@@ -124,6 +217,7 @@ function setBauble(b, lit) {
   b.material.color.set(lit ? b.userData.color : 0x3d4f6b);
   b.material.emissive.set(lit ? b.userData.color : 0x000000);
   b.material.emissiveIntensity = 0.55;
+  b.userData.halo.visible = lit;
 }
 
 /* ---------- banquet table: dishes arrive as stars are collected ---------- */
@@ -159,12 +253,15 @@ const MENU = ["loaves", "fruit", "roast", "pudding", "fish", "pudding", "fish", 
 
 function makeTable() {
   const g = new THREE.Group();
-  const wood = std(0x7c4a21);
+  const wood = std(0xffffff, { map: woodGrain(), roughness: 0.7 });
+  const gold = std(0xe0a93a, { roughness: 0.35 });
   const cloth = std(0xa51d2a, { roughness: 0.95 });
   const white = std(0xf8fafc, { roughness: 0.35 });
   g.add(mesh(new THREE.BoxGeometry(2.7, 0.12, 1.15), wood, 0, 0.82, 0));
   g.add(mesh(new THREE.BoxGeometry(2.1, 0.02, 1.19), cloth, 0, 0.885, 0));
   g.add(mesh(new THREE.BoxGeometry(2.1, 0.3, 0.02), cloth, 0, 0.745, 0.59));
+  g.add(mesh(new THREE.BoxGeometry(2.1, 0.035, 0.026), gold, 0, 0.625, 0.59));
+  for (const x of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.024, 1.19), gold, x, 0.886, 0));
   for (const x of [-1.2, 1.2]) {
     for (const z of [-0.45, 0.45]) g.add(mesh(new THREE.BoxGeometry(0.12, 0.8, 0.12), wood, x, 0.4, z));
   }
@@ -183,7 +280,9 @@ function makeTable() {
     g.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.32, 12), std(0xfef3c7), x, 1.04, 0));
     const flame = mesh(new THREE.SphereGeometry(0.05, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffc35a }), x, 1.28, 0);
     flame.castShadow = false;
-    g.add(flame);
+    const glow = halo(0xff9a3c, 0.9);
+    glow.position.copy(flame.position);
+    g.add(flame, glow);
     return flame;
   });
 
@@ -221,7 +320,7 @@ function renderedBox(root) {
   return union;
 }
 
-function makeCharacter(gltf, spec, walkIn) {
+function makeCharacter(gltf, spec, { walkIn, reflections, anisotropy }) {
   const model = gltf.scene;
   const holder = new THREE.Group(); // origin = the spot between the feet
   holder.add(model);
@@ -229,6 +328,9 @@ function makeCharacter(gltf, spec, walkIn) {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
     o.frustumCulled = false; // bounds are measured at the origin, not along the walk
+    o.material.envMap = reflections;
+    o.material.envMapIntensity = 0.85;
+    for (const map of [o.material.map, o.material.normalMap]) if (map) map.anisotropy = anisotropy;
   });
 
   const clip = gltf.animations[0];
@@ -306,7 +408,8 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+  let pixelRatio = Math.min(devicePixelRatio, MAX_PIXEL_RATIO);
+  renderer.setPixelRatio(pixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
   renderer.shadowMap.enabled = true;
@@ -319,10 +422,13 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   const key = new THREE.DirectionalLight(0xffe2b8, 2.3);
   key.position.set(4, 9, 7);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.mapSize.set(2048, 2048);
   key.shadow.normalBias = 0.03;
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 7, bottom: -5, near: 1, far: 28 });
   scene.add(key);
+  const rim = new THREE.DirectionalLight(0x8fb8ff, 1.0); // icy edge light from behind
+  rim.position.set(-3, 5, -8);
+  scene.add(rim);
   const candleLight = new THREE.PointLight(0xffb35c, 9, 9);
   candleLight.position.set(0, 1.9, 1.5);
   scene.add(candleLight);
@@ -462,6 +568,10 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
 
   /* ----- characters ----- */
   const characters = [];
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const reflections = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+  pmrem.dispose();
+  const anisotropy = renderer.capabilities.getMaxAnisotropy();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const progress = config.models.map(() => 0);
   Promise.allSettled(config.models.map(async (spec, i) => {
@@ -470,7 +580,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       progress[i] = Math.min(1, e.loaded / e.total);
       onProgress(progress.reduce((a, b) => a + b, 0) / progress.length);
     });
-    const c = makeCharacter(gltf, spec, !calm);
+    const c = makeCharacter(gltf, spec, { walkIn: !calm, reflections, anisotropy });
     characters.push(c);
     c.update(0, false); // put it at the start of its walk before the first frame
     scene.add(c.holder);
@@ -480,10 +590,25 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   });
 
   /* ----- loop ----- */
+  // Start at full sharpness and step down only if this device cannot keep up.
+  let sampled = 0, frames = 0;
+  function adaptResolution(seconds) {
+    if (seconds > 1 || characters.length < config.models.length) return; // tab was hidden, or still loading
+    sampled += seconds;
+    if (++frames < 50) return;
+    if (sampled / frames > 1 / 40 && pixelRatio > 1) {
+      pixelRatio = Math.max(1, pixelRatio * 0.8);
+      renderer.setPixelRatio(pixelRatio);
+    }
+    sampled = frames = 0;
+  }
+
   const clock = new THREE.Clock();
   let time = 0;
   renderer.setAnimationLoop(() => {
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const elapsed = clock.getDelta();
+    adaptResolution(elapsed);
+    const dt = Math.min(elapsed, 0.05);
     time += dt;
 
     const ease = 1 - Math.exp(-4 * dt);
