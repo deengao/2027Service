@@ -26,6 +26,7 @@ Sequel to [2026Service](https://deengao.github.io/2026Service/): same Garrosh + 
 Made in Blender: hidden inner faces removed, about 120k triangles each, a fresh texture layout, and colour (2048px), surface detail and soft shading baked from the full-detail originals. Packed with glTF-Transform (WebP + Meshopt), `Running` and `Walking` clips only.
 The road, moon, gate, lanterns, Lamb, altar, pines and fireworks are built in code in `scene.js`.
 Rendering starts at full sharpness (`MAX_PIXEL_RATIO`) and steps down by itself on devices that cannot keep up.
+`assets/moon.webp` is the real near side of the Moon, made from NASA Lunar Reconnaissance Orbiter imagery (public domain). Credit: NASA’s Scientific Visualization Studio.
 `assets/music.mp3` is the 2026 music at its 0.35 volume, baked in because iPhones ignore volume set by a page.
 `assets/share.jpg` is the preview image shown when the link is shared.
 

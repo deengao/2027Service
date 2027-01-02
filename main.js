@@ -13,7 +13,7 @@
    outside dependencies, so the greeting still works if 3D cannot load.
    The 3D world is in scene.js.
    ============================================================ */
-import { createSound } from "./sound.js?v=11";
+import { createSound } from "./sound.js?v=12";
 
 const CONFIG = {
   // Rebuilt from the 2026 models, see README.
@@ -125,7 +125,7 @@ function startGame() {
 
 /* ---------- 3D world (optional: the greeting stands without it) ---------- */
 try {
-  const { createWorld } = await import("./scene.js?v=11");
+  const { createWorld } = await import("./scene.js?v=12");
   world = createWorld({
     canvas: $("c"),
     config: CONFIG,

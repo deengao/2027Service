@@ -194,51 +194,20 @@ function makeBackdrop() {
 /* A full moon that always sits behind the scene: it is placed by where it
    should appear around the action, whatever the camera distance. */
 const MOON_Z = -55;
-function makeMoon() {
-  const face = canvasTexture(512, 512, (c) => {
-    const base = c.createRadialGradient(230, 220, 40, 256, 256, 256);
-    base.addColorStop(0, "#fffdf2");
-    base.addColorStop(0.75, "#fbeecb");
-    base.addColorStop(1, "#e9d19c");
-    c.fillStyle = base;
-    c.beginPath();
-    c.arc(256, 256, 255, 0, 7);
-    c.fill();
-    c.globalCompositeOperation = "source-atop";
-    c.filter = "blur(9px)";
-    // the dark seas
-    for (const [x, y, rx, ry, a] of [[165, 150, 74, 60, 0.3], [262, 128, 48, 40, 0.27], [325, 180, 44, 38, 0.27], [372, 250, 34, 46, 0.24], [120, 250, 52, 88, 0.22], [205, 320, 56, 36, 0.18], [405, 158, 24, 20, 0.28]]) {
-      c.fillStyle = `rgba(150,128,104,${a})`;
-      c.beginPath();
-      c.ellipse(x, y, rx, ry, 0.3, 0, 7);
-      c.fill();
-    }
-    c.filter = "blur(1.5px)";
-    for (let i = 0; i < 70; i++) {
-      const x = rand(30, 482), y = rand(30, 482), rad = rand(2, 9);
-      c.fillStyle = `rgba(160,136,104,${rand(0.06, 0.2)})`;
-      c.beginPath();
-      c.arc(x, y, rad, 0, 7);
-      c.fill();
-      c.strokeStyle = "rgba(255,255,248,.3)";
-      c.lineWidth = 1.2;
-      c.stroke();
-    }
-    c.filter = "blur(4px)"; // the bright ray crater
-    c.strokeStyle = "rgba(255,255,250,.35)";
-    for (let i = 0; i < 12; i++) {
-      c.lineWidth = rand(1, 3);
-      c.beginPath();
-      c.moveTo(270, 425);
-      c.lineTo(270 + Math.cos(i * 0.52) * rand(50, 120), 425 + Math.sin(i * 0.52) * rand(50, 120));
-      c.stroke();
-    }
-  });
+function makeMoon(src) {
   const g = new THREE.Group();
+  // NASA's map of the real near side; until it arrives, a plain warm disc
   const disc = new THREE.Mesh(
     new THREE.CircleGeometry(1, 96),
-    new THREE.MeshBasicMaterial({ map: face, color: 0xf0d9a4, transparent: true, fog: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0xe2c68c, transparent: true, fog: false, toneMapped: false })
   );
+  new THREE.TextureLoader().load(src, (map) => {
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    disc.material.map = map;
+    disc.material.color.set(0xffffff);
+    disc.material.needsUpdate = true;
+  });
   const glow = halo(0xffe2a8, 5.2);
   glow.material.fog = false;
   glow.material.opacity = 0.42;
@@ -867,7 +836,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   const warmLight = new THREE.PointLight(0xffa65c, 9, 14); // lanterns and candles
   scene.add(warmLight);
 
-  const backdrop = makeBackdrop(), moon = makeMoon();
+  const backdrop = makeBackdrop(), moon = makeMoon(`${config.assetBase}moon.webp`);
   scene.add(backdrop.group, moon.group);
 
   const roadside = makeRoadside(config.goal);
