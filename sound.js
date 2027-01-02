@@ -1,4 +1,4 @@
-/* Background music and star chimes. Browsers only allow sound after a tap
+/* Background music and chimes. Browsers only allow sound after a tap
    or key press, so the music starts with the visitor's first one. */
 const NOTES = [523.25, 587.33, 659.25, 783.99, 880]; // C major pentatonic: any order sounds right
 const STORAGE_KEY = "2027-sound";
@@ -73,7 +73,7 @@ export function createSound({ button, src }) {
 
   render();
   return {
-    star(i) {
+    collect(i) {
       if (!on) return;
       note(NOTES[i % NOTES.length], 0, 0.12);
       note(NOTES[i % NOTES.length] * 2, 0.07, 0.05);
