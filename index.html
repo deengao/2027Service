@@ -13,7 +13,8 @@
     <meta property="og:image" content="https://deengao.github.io/2027Service/assets/share.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='50' x='6' font-size='44'%3E%F0%9F%90%91%3C/text%3E%3C/svg%3E" />
-    <link rel="stylesheet" href="styles.css?v=12" />
+    <link rel="preload" href="assets/fonts/cinzel-600.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles.css?v=13" />
     <script type="importmap">
       {
         "imports": {
@@ -24,7 +25,7 @@
     </script>
   </head>
   <body>
-    <main class="game" aria-label="New Year 2027 greeting game">
+    <main id="game" class="game" data-stage="title" aria-label="New Year 2027 greeting game">
       <canvas id="c" class="canvas" aria-label="Garrosh and Butcher running down a snowy road toward the moon, to the Lamb laid on an altar before a cross"></canvas>
 
       <div id="flash" class="flash" aria-hidden="true"></div>
@@ -32,14 +33,16 @@
       <section class="hud">
         <header id="header" class="header">
           <h1 class="title">
-            <span class="titleTop">Happy New Year</span>
-            <span class="titleMain">2027</span>
-            <span class="titleTag">Find Eat</span>
+            <span class="greeting">Happy New Year</span>
+            <span class="year">2027</span>
+            <span class="brand">Find Eat</span>
           </h1>
-          <div class="subtitle">Brothers and Sisters <span class="nowrap">· Year of the Lamb</span></div>
+          <div class="subtitle">Brothers and Sisters</div>
         </header>
 
-        <button id="sound" class="sound" type="button" aria-label="Music" aria-pressed="false">🔇</button>
+        <button id="sound" class="sound" type="button" aria-label="Sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /><path class="mute" d="m16 9.5 5 5m0-5-5 5" /></svg>
+        </button>
 
         <div id="footer" class="footer">
           <div id="play" class="play">
@@ -48,33 +51,29 @@
               <div id="line" class="line"></div>
             </div>
 
-            <div id="hint" class="pill isHidden">
-              <span class="count"><span aria-hidden="true">🍖</span> <span id="countNum">0</span><span id="goalNum" class="goal"></span></span>
-              <span>Tap the falling meat</span>
+            <div id="hint" class="tally isHidden">
+              <span class="count"><span id="countNum">0</span><span id="goalNum"></span></span>
+              <span class="how">Tap the falling meat</span>
             </div>
           </div>
+
+          <button id="begin" class="plaque" type="button" disabled>Loading</button>
 
           <div id="victory" class="victory isHidden" role="status">
-            <div class="victoryTop">LORD BLESSING</div>
-            <div class="victoryMain">COME AND EAT</div>
-            <div class="victoryNote">Happy New Year 2027, Year of the Lamb.<br />See you soon — follow Find Eat in HOTS.</div>
+            <div class="victoryTop">Lord blessing</div>
+            <div class="victoryMain">Come and eat</div>
+            <div class="victoryNote">Happy New Year 2027, Year of the Lamb.<br />See you soon. Follow Find Eat in HOTS.</div>
             <div class="victoryActions">
-              <button id="again" type="button">Play again</button>
+              <button id="again" class="plaque" type="button">Play again</button>
               <!-- link comes from CONFIG.ctaUrl in main.js; hidden until it is set -->
-              <a id="cta" class="isHidden" rel="noopener">Find Eat in HOTS</a>
+              <a id="cta" class="plaque isQuiet isHidden" rel="noopener">Find Eat in HOTS</a>
             </div>
           </div>
 
-          <div class="status" role="status">
-            <div id="loader" class="loader">
-              <div id="loaderText">Loading…</div>
-              <div class="bar"><div id="loaderBar" class="barFill"></div></div>
-            </div>
-            <div id="notice" class="isHidden"></div>
-          </div>
+          <div id="notice" class="status isHidden" role="status"></div>
         </div>
       </section>
     </main>
-    <script type="module" src="main.js?v=12"></script>
+    <script type="module" src="main.js?v=13"></script>
   </body>
 </html>
