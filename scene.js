@@ -8,7 +8,6 @@ const HORIZON = 0x1c2b4d;
 const SNOW_COUNT = 700;
 const TAP_RADIUS = 90; // px, at least: collect the nearest piece to the finger, not only a pixel-perfect hit
 const MAX_PIXEL_RATIO = 2.5; // sharp on phone screens; lowered while running if the device struggles
-const WALK_SPEED = 1.9; // units per second, matched by eye to the walk clip
 
 const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 const rand = (min, max) => min + Math.random() * (max - min);
@@ -118,7 +117,14 @@ function pineGeometry(tiers, points, rings) {
   return g;
 }
 
-/* ---------- backdrop: night sky, snowfield, distant pines ---------- */
+/* ---------- backdrop: night sky, snowfield, road, moon ---------- */
+const PINE_TIERS = [[1, 1.5, 0.3], [0.82, 1.35, 1], [0.6, 1.2, 1.7], [0.38, 1, 2.4]];
+const makePines = (count) => {
+  const pines = new THREE.InstancedMesh(pineGeometry(PINE_TIERS, 9, 3), std(0x5f86a8, { vertexColors: true }), count);
+  pines.frustumCulled = false;
+  return pines;
+};
+
 function makeBackdrop() {
   const g = new THREE.Group();
 
@@ -141,17 +147,175 @@ function makeBackdrop() {
   ground.castShadow = false;
   g.add(ground);
 
-  const pineTiers = [[1, 1.5, 0.3], [0.82, 1.35, 1], [0.6, 1.2, 1.7], [0.38, 1, 2.4]];
-  const pines = new THREE.InstancedMesh(pineGeometry(pineTiers, 9, 3), std(0x5f86a8, { vertexColors: true }), 46);
+  // the road they run down: packed snow with cart ruts, fading out at the edges
+  const roadMap = canvasTexture(256, 512, (c) => {
+    c.fillStyle = "#8e8fa6";
+    c.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 1500; i++) {
+      c.fillStyle = `rgba(${Math.random() < 0.5 ? "70,66,92" : "205,212,235"},${rand(0.05, 0.3)})`;
+      c.beginPath();
+      c.ellipse(rand(0, 256), rand(0, 512), rand(1, 7), rand(2, 12), 0, 0, 7);
+      c.fill();
+    }
+    for (const x of [84, 172]) {
+      const rut = c.createLinearGradient(x - 13, 0, x + 13, 0);
+      rut.addColorStop(0, "rgba(52,48,72,0)");
+      rut.addColorStop(0.5, "rgba(52,48,72,.6)");
+      rut.addColorStop(1, "rgba(52,48,72,0)");
+      c.fillStyle = rut;
+      c.fillRect(x - 13, 0, 26, 512);
+    }
+    c.globalCompositeOperation = "destination-in";
+    const edge = c.createLinearGradient(0, 0, 256, 0);
+    edge.addColorStop(0, "rgba(0,0,0,0)");
+    edge.addColorStop(0.16, "#000");
+    edge.addColorStop(0.84, "#000");
+    edge.addColorStop(1, "rgba(0,0,0,0)");
+    c.fillStyle = edge;
+    c.fillRect(0, 0, 256, 512);
+  });
+  roadMap.wrapT = THREE.RepeatWrapping;
+  roadMap.repeat.set(1, 10);
+  const road = mesh(new THREE.PlaneGeometry(5, 90), std(0xffffff, { map: roadMap, transparent: true, roughness: 1, depthWrite: false }), 0, 0.01, -27);
+  road.rotation.x = -Math.PI / 2;
+  road.castShadow = false;
+  g.add(road);
+
+  const bumps = ground.material.bumpMap;
+  return {
+    group: g,
+    roadMap,
+    scroll(distance) { // both textures slide toward the viewer together
+      roadMap.offset.y = (distance / 9) % 1;
+      bumps.offset.y = (distance * 40 / 170) % 1;
+    },
+  };
+}
+
+/* A full moon that always sits behind the scene: it is placed by where it
+   should appear around the action, whatever the camera distance. */
+const MOON_Z = -55;
+function makeMoon() {
+  const face = canvasTexture(512, 512, (c) => {
+    const base = c.createRadialGradient(230, 220, 40, 256, 256, 256);
+    base.addColorStop(0, "#fffdf2");
+    base.addColorStop(0.75, "#fbeecb");
+    base.addColorStop(1, "#e9d19c");
+    c.fillStyle = base;
+    c.beginPath();
+    c.arc(256, 256, 255, 0, 7);
+    c.fill();
+    c.globalCompositeOperation = "source-atop";
+    c.filter = "blur(9px)";
+    // the dark seas
+    for (const [x, y, rx, ry, a] of [[165, 150, 74, 60, 0.3], [262, 128, 48, 40, 0.27], [325, 180, 44, 38, 0.27], [372, 250, 34, 46, 0.24], [120, 250, 52, 88, 0.22], [205, 320, 56, 36, 0.18], [405, 158, 24, 20, 0.28]]) {
+      c.fillStyle = `rgba(150,128,104,${a})`;
+      c.beginPath();
+      c.ellipse(x, y, rx, ry, 0.3, 0, 7);
+      c.fill();
+    }
+    c.filter = "blur(1.5px)";
+    for (let i = 0; i < 70; i++) {
+      const x = rand(30, 482), y = rand(30, 482), rad = rand(2, 9);
+      c.fillStyle = `rgba(160,136,104,${rand(0.06, 0.2)})`;
+      c.beginPath();
+      c.arc(x, y, rad, 0, 7);
+      c.fill();
+      c.strokeStyle = "rgba(255,255,248,.3)";
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+    c.filter = "blur(4px)"; // the bright ray crater
+    c.strokeStyle = "rgba(255,255,250,.35)";
+    for (let i = 0; i < 12; i++) {
+      c.lineWidth = rand(1, 3);
+      c.beginPath();
+      c.moveTo(270, 425);
+      c.lineTo(270 + Math.cos(i * 0.52) * rand(50, 120), 425 + Math.sin(i * 0.52) * rand(50, 120));
+      c.stroke();
+    }
+  });
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 96),
+    new THREE.MeshBasicMaterial({ map: face, color: 0xf0d9a4, transparent: true, fog: false, toneMapped: false })
+  );
+  const glow = halo(0xffe2a8, 5.2);
+  glow.material.fog = false;
+  glow.material.opacity = 0.42;
+  glow.position.z = -0.1;
+  g.add(glow, disc);
+  return {
+    group: g,
+    place(camera, y, radius) {
+      const reach = (camera.position.z - MOON_Z) / camera.position.z;
+      g.position.set(0, camera.position.y + (y - camera.position.y) * reach, MOON_Z);
+      g.scale.setScalar(radius * reach);
+    },
+  };
+}
+
+/* ---------- the road: pines and lantern posts that pass by as they run ---------- */
+const ROAD_END = 13, ROAD_LENGTH = 66; // from the far distance to behind the viewer
+
+function makeRoadside(goal) {
+  const g = new THREE.Group();
+  const pines = makePines(64);
+  const spots = Array.from({ length: pines.count }, (_, i) => ({
+    x: (i % 2 ? 1 : -1) * (4.9 + Math.random() ** 1.5 * 15), z: (i / pines.count) * ROAD_LENGTH, size: rand(0.9, 1.9), turn: rand(0, 6),
+  }));
+  g.add(pines);
+
+  const wood = std(0x5a3520), gold = std(0xe0a93a, { roughness: 0.35 });
+  const post = mergeGeometries([
+    new THREE.CylinderGeometry(0.06, 0.08, 2.9, 10).translate(0, 1.45, 0),
+    new THREE.CylinderGeometry(0.035, 0.035, 0.75, 8).rotateZ(Math.PI / 2).translate(-0.3, 2.72, 0),
+  ]);
+  const body = new THREE.SphereGeometry(0.27, 24, 18).scale(1, 0.88, 1).translate(-0.58, 2.36, 0);
+  const trim = mergeGeometries([0.24, -0.24].map((y) => new THREE.CylinderGeometry(0.12, 0.12, 0.05, 14).translate(-0.58, 2.36 + y, 0))
+    .concat(new THREE.CylinderGeometry(0.02, 0.05, 0.24, 8).translate(-0.58, 1.98, 0)));
+  const posts = Array.from({ length: 14 }, (_, i) => {
+    const side = i % 2 ? 1 : -1;
+    const p = mesh(post, wood, side * 2.95, 0, 0);
+    p.scale.x = side; // the arm always reaches over the road
+    const lantern = mesh(body, std(LANTERN_OFF, { roughness: 0.5, side: THREE.DoubleSide }));
+    lantern.castShadow = false;
+    lantern.userData.halo = halo(0xff7a2a, 1.9);
+    lantern.userData.halo.position.set(-0.58, 2.36, 0);
+    lantern.userData.halo.visible = false;
+    lantern.add(lantern.userData.halo);
+    p.add(lantern, mesh(trim, gold));
+    g.add(p);
+    return { object: p, lantern, z: Math.floor(i / 2) * (ROAD_LENGTH / 7) };
+  });
+
+  const m = new THREE.Matrix4(), at = new THREE.Vector3(), spin = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3();
+  return {
+    group: g,
+    scroll(distance) {
+      spots.forEach((s, i) => {
+        at.set(s.x, -0.1, ROAD_END - ROAD_LENGTH + ((s.z + distance) % ROAD_LENGTH));
+        pines.setMatrixAt(i, m.compose(at, spin.setFromAxisAngle(up, s.turn), size.setScalar(s.size)));
+      });
+      pines.instanceMatrix.needsUpdate = true;
+      for (const p of posts) p.object.position.z = ROAD_END - ROAD_LENGTH + ((p.z + distance) % ROAD_LENGTH);
+    },
+    light(count) { // the road lights up as lamb is collected
+      posts.forEach((p, i) => setLantern(p.lantern, count > (i / posts.length) * goal));
+    },
+  };
+}
+
+function makeForest() { // the trees standing behind the feast
+  const pines = makePines(46);
   const m = new THREE.Matrix4(), spin = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < pines.count; i++) {
     const x = (i / (pines.count - 1) - 0.5) * 56 + rand(-0.6, 0.6);
-    const size = rand(0.8, 1.7);
+    const size = rand(0.8, 1.7) * (Math.abs(x) < 6 ? 0.72 : 1); // lower in the middle, for the moon
     m.compose(new THREE.Vector3(x, -0.1, rand(-20, -11)), spin.setFromAxisAngle(up, rand(0, 6)), new THREE.Vector3(size, size, size));
     pines.setMatrixAt(i, m);
   }
-  g.add(pines);
-  return g;
+  return pines;
 }
 
 let haloMap;
@@ -164,7 +328,7 @@ function halo(color, size) {
   return sprite;
 }
 
-/* ---------- New Year gate: one lantern per lamb collected ---------- */
+/* ---------- New Year gate: one lit lantern per lamb collected ---------- */
 const LANTERN_OFF = 0x54161a, LANTERN_ON = 0xff2a12;
 const GATE = { halfWidth: 1.8, beamY: 4.1 };
 
@@ -252,7 +416,7 @@ function makeGate(goal) {
   sign.add(face);
   g.add(sign);
 
-  // three sagging strings of lanterns, filled from the bottom up
+  // three sagging strings of lanterns
   const body = new THREE.SphereGeometry(0.15, 28, 20).scale(1, 0.88, 1);
   const trim = mergeGeometries([
     new THREE.CylinderGeometry(0.07, 0.07, 0.035, 16).translate(0, 0.135, 0),
@@ -275,8 +439,8 @@ function makeGate(goal) {
       trimming.castShadow = false;
       l.add(trimming);
       l.userData.halo = halo(0xff7a2a, 0.85);
-      l.userData.halo.visible = false;
       l.add(l.userData.halo);
+      setLantern(l, true);
       g.add(l);
       lanterns.push(l);
     }
@@ -293,7 +457,8 @@ function setLantern(l, lit) {
 }
 
 /* ---------- the Lamb: a glowing figure with halo and cross banner ---------- */
-function makeLamb() {
+// Standing it is seen from the side; running it leads the way down the road.
+function makeLamb({ running = false } = {}) {
   const g = new THREE.Group();
   const wool = std(0xfff3dc, { emissive: 0xffc46b, emissiveIntensity: 0.1, roughness: 0.9 });
   const skin = std(0xf3d9bd, { emissive: 0xffb060, emissiveIntensity: 0.08, roughness: 0.7 });
@@ -314,10 +479,14 @@ function makeLamb() {
   g.add(mesh(fleece(130, 0.5, 0.33, 0.31, 0.085), wool, 0, 0.74, 0));
   g.add(mesh(fleece(40, 0.19, 0.25, 0.19, 0.07), wool, -0.42, 0.97, 0.03)); // neck
   g.add(mesh(new THREE.SphereGeometry(0.1, 14, 10), wool, 0.57, 0.8, 0)); // tail
-  for (const [x, z] of [[-0.3, 0.15], [-0.25, -0.15], [0.3, 0.15], [0.34, -0.15]]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.062, 0.05, 0.5, 14), skin, x, 0.28, z));
-    g.add(mesh(new THREE.CylinderGeometry(0.055, 0.066, 0.08, 14), dark, x, 0.04, z));
-  }
+  const legs = [[-0.3, 0.15], [-0.25, -0.15], [0.3, 0.15], [0.34, -0.15]].map(([x, z]) => {
+    const leg = new THREE.Group(); // turns at the hip
+    leg.position.set(x, 0.53, z);
+    leg.add(mesh(new THREE.CylinderGeometry(0.062, 0.05, 0.5, 14), skin, 0, -0.25, 0));
+    leg.add(mesh(new THREE.CylinderGeometry(0.055, 0.066, 0.08, 14), dark, 0, -0.49, 0));
+    g.add(leg);
+    return leg;
+  });
 
   const head = new THREE.Group();
   head.add(mesh(new THREE.SphereGeometry(0.17, 24, 18).scale(0.92, 1.1, 1), skin));
@@ -335,8 +504,8 @@ function makeLamb() {
   for (const [sx, sy, x, y] of [[0.05, 0.36, 0, 0.24], [0.36, 0.05, 0.2, 0.05], [0.36, 0.05, -0.2, 0.05]]) {
     head.add(mesh(new THREE.BoxGeometry(sx, sy, 0.02), gold, x, y, -0.17));
   }
-  head.position.set(-0.56, 1.26, 0.13);
-  head.rotation.y = -0.12;
+  head.position.set(-0.56, 1.26, running ? 0.03 : 0.13);
+  head.rotation.y = running ? -Math.PI / 2 : -0.12;
   g.add(head);
 
   // the banner of the risen Lamb: a red cross on white
@@ -362,6 +531,7 @@ function makeLamb() {
     flagGeo.computeVertexNormals();
   };
   wave(0);
+  if (running) flag.rotation.y = 1.2; // stream back and to the side, so the cross is seen
   g.add(flag);
   g.add(mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.75, 10), gold, 0.1, 1.02, -0.2));
   g.add(mesh(new THREE.BoxGeometry(0.035, 0.2, 0.035), gold, 0.1, 1.95, -0.2));
@@ -372,17 +542,26 @@ function makeLamb() {
   aura.material.opacity = 0;
   g.add(aura);
 
-  const stand = new THREE.Group();
-  stand.add(mesh(new THREE.CylinderGeometry(0.82, 0.92, 0.96, 40), std(0xa3161c, { roughness: 0.5 }), 0, 0.48, 0));
-  for (const y of [0.1, 0.98]) stand.add(mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.06, 40), std(0xe0a93a, { roughness: 0.35 }), 0, y, 0));
-  g.position.y = 1.01;
-  stand.add(g);
-  stand.position.set(0, 0, -0.75);
+  const root = new THREE.Group();
+  root.add(g);
+  if (running) {
+    g.rotation.y = -Math.PI / 2;
+  } else {
+    root.add(mesh(new THREE.CylinderGeometry(0.82, 0.92, 0.96, 40), std(0xa3161c, { roughness: 0.5 }), 0, 0.48, 0));
+    for (const y of [0.1, 0.98]) root.add(mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.06, 40), std(0xe0a93a, { roughness: 0.35 }), 0, y, 0));
+    g.position.y = 1.01;
+  }
 
   return {
-    group: stand,
+    group: root,
+    gallop(phase) {
+      legs.forEach((leg, i) => { leg.rotation.z = Math.sin(phase + (i < 2 ? 0 : 2.4) + (i % 2) * 0.5) * 0.75; });
+      g.position.y = 0.06 + Math.abs(Math.sin(phase / 2 + 0.4)) * 0.16;
+      g.rotation.z = Math.sin(phase + 0.6) * 0.07;
+      head.rotation.x = Math.sin(phase) * 0.06;
+    },
     wave,
-    glow(k) { // 0 = waiting, 1 = all lanterns lit
+    glow(k) { // 0 = waiting, 1 = all collected
       wool.emissiveIntensity = 0.1 + 0.45 * k;
       skin.emissiveIntensity = 0.08 + 0.3 * k;
       gold.emissiveIntensity = 0.35 + 0.9 * k;
@@ -441,7 +620,7 @@ function lambChopGeometry(size) {
 const lambMaterial = (glow = 0) =>
   std(0xffffff, { vertexColors: true, roughness: 0.42, emissive: 0xff8a3a, emissiveIntensity: glow });
 
-/* ---------- banquet table: dishes arrive as lamb is collected ---------- */
+/* ---------- banquet table: set for the feast ---------- */
 const sphereFood = (color, r, sy = 1, x = 0, z = 0) => {
   const s = mesh(new THREE.SphereGeometry(r, 16, 12), std(color, { roughness: 0.55 }), x, 0.03 + r * sy, z);
   s.scale.y = sy;
@@ -497,14 +676,12 @@ function makeTable() {
     for (const z of [-0.45, 0.45]) g.add(mesh(new THREE.BoxGeometry(0.12, 0.8, 0.12), wood, x, 0.4, z));
   }
 
-  const dishes = MENU.map((name, i) => {
+  MENU.forEach((name, i) => {
     const d = new THREE.Group();
     d.add(mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.04, 24), white), ...FOOD[name]());
     const backRow = i < 5;
     d.position.set(backRow ? (i - 2) * 0.5 : (i - 6.5) * 0.52, 0.92, backRow ? -0.27 : 0.27);
-    d.visible = false;
     g.add(d);
-    return d;
   });
 
   const flames = [-1.25, 1.25].map((x) => {
@@ -518,7 +695,7 @@ function makeTable() {
   });
 
   g.position.set(0, 0, 0.9);
-  return { group: g, dishes, flames };
+  return { group: g, flames };
 }
 
 /* ---------- New Year fireworks ---------- */
@@ -585,7 +762,9 @@ function makeFirework(map) {
   };
 }
 
-/* ---------- Garrosh + Butcher: walk in through the snow, then stand ---------- */
+/* ---------- Garrosh + Butcher: run down the road, then stand at the table ---------- */
+
+const DOWN_THE_ROAD = Math.PI; // facing the way they run, as in 2026
 
 // Fit by RENDERED size. Box3.setFromObject ignores skinning bones, so it
 // mis-measures these models; SkinnedMesh.computeBoundingBox() accounts for them.
@@ -601,38 +780,44 @@ function renderedBox(root) {
   return union;
 }
 
-function makeCharacter(gltf, spec, { walkIn, reflections, anisotropy }) {
+function makeCharacter(gltf, spec, { reflections, anisotropy }) {
   const model = gltf.scene;
   const holder = new THREE.Group(); // origin = the spot between the feet
   holder.add(model);
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
-    o.frustumCulled = false; // bounds are measured at the origin, not along the walk
+    o.frustumCulled = false; // bounds are measured in one pose only
     o.material.envMap = reflections;
     o.material.envMapIntensity = 0.85;
     for (const map of [o.material.map, o.material.normalMap]) if (map) map.anisotropy = anisotropy;
   });
 
-  const clip = gltf.animations[0];
   const mixer = new THREE.AnimationMixer(model);
   const bone = (name) => model.getObjectByName(name);
+  const clip = (name) => gltf.animations.find((c) => c.name === name);
+  const l = new THREE.Vector3(), r = new THREE.Vector3();
+  const samples = (action, visit) => { // step through one cycle, feet measured at each step
+    action.reset().play();
+    const { duration } = action.getClip();
+    for (let i = 0; i < 40; i++) {
+      mixer.setTime((i / 40) * duration);
+      model.updateMatrixWorld(true);
+      visit((i / 40) * duration, bone("LeftFoot").getWorldPosition(l), bone("RightFoot").getWorldPosition(r));
+    }
+  };
 
   // The clips have no idle, so stand still at the moment of the walk
-  // where the feet pass each other.
-  let restTime = 0;
-  if (clip) {
-    mixer.clipAction(clip).play();
-    const l = new THREE.Vector3(), r = new THREE.Vector3();
-    let closest = Infinity;
-    for (let t = 0; t < clip.duration; t += clip.duration / 40) {
-      mixer.setTime(t);
-      model.updateMatrixWorld(true);
-      const gap = bone("LeftFoot").getWorldPosition(l).distanceTo(bone("RightFoot").getWorldPosition(r));
-      if (gap < closest) { closest = gap; restTime = t; }
-    }
-    mixer.setTime(restTime);
-  }
+  // where the feet pass each other, and remember that pose.
+  const walk = mixer.clipAction(clip("Walking")), run = mixer.clipAction(clip("Running"));
+  let restTime = 0, closest = Infinity;
+  samples(walk, (t, left, right) => {
+    const gap = left.distanceTo(right);
+    if (gap < closest) { closest = gap; restTime = t; }
+  });
+  mixer.setTime(restTime);
+  const pose = [];
+  model.traverse((o) => o.isBone && pose.push([o, o.position.clone(), o.quaternion.clone()]));
 
   const box = renderedBox(model);
   const scale = spec.height / (box.max.y - box.min.y);
@@ -640,52 +825,70 @@ function makeCharacter(gltf, spec, { walkIn, reflections, anisotropy }) {
   model.scale.multiplyScalar(scale);
   model.position.sub(center.setY(box.min.y)).multiplyScalar(scale);
 
-  const side = Math.sign(spec.x);
-  const from = new THREE.Vector2(side * 7.5, -4.5), to = new THREE.Vector2(spec.x, spec.z);
-  const heading = Math.atan2(to.x - from.x, to.y - from.y);
-  const walkSeconds = from.distanceTo(to) / WALK_SPEED;
-  let t = walkIn && clip ? 0 : walkSeconds;
-  let breathing = null; // [bone, resting rotation, amount]
-  let time = side;
+  // How fast the planted foot slides back is how fast the ground must pass.
+  walk.stop();
+  let previous = null;
+  const slides = [];
+  samples(run, (t, left, right) => {
+    const foot = left.y < right.y ? "left" : "right", z = (foot === "left" ? left : right).z;
+    if (previous?.foot === foot) slides.push(previous.z - z);
+    previous = { foot, z };
+  });
+  slides.sort((a, b) => a - b);
+  const runSpeed = Math.max(1, slides[Math.floor(slides.length * 0.6)] * 40 / clip("Running").duration);
 
-  function settle() {
-    if (clip) mixer.setTime(restTime);
-    breathing = [["Spine01", 0.025], ["Head", -0.03], ["LeftArm", 0.03], ["RightArm", 0.03]]
-      .filter(([name]) => bone(name))
-      .map(([name, amount]) => [bone(name), bone(name).quaternion.clone(), amount]);
+  const breath = [["Spine01", 0.025], ["Head", -0.03], ["LeftArm", 0.03], ["RightArm", 0.03]]
+    .filter(([name]) => bone(name))
+    .map(([name, amount]) => [bone(name), bone(name).quaternion.clone(), amount]);
+  const delta = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
+  let standing = false, time = Math.sign(spec.feast.x);
+
+  function stand({ x, z }, facing) {
+    standing = true;
+    mixer.stopAllAction();
+    for (const [b, position, quaternion] of pose) {
+      b.position.copy(position);
+      b.quaternion.copy(quaternion);
+    }
+    for (const part of breath) part[1].copy(part[0].quaternion);
+    holder.position.set(x, 0, z);
+    holder.rotation.y = facing;
   }
 
-  const delta = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
-  function update(dt, celebrating) {
-    time += dt;
-    if (breathing) {
-      for (const [b, rest, amount] of breathing) {
+  return {
+    holder,
+    runSpeed,
+    stand,
+    run({ x, z }, phase) {
+      standing = false;
+      run.reset().play();
+      run.time = phase * clip("Running").duration;
+      holder.position.set(x, 0, z);
+      holder.rotation.y = DOWN_THE_ROAD;
+    },
+    update(dt, celebrating) {
+      time += dt;
+      if (!standing) return void mixer.update(dt);
+      for (const [b, rest, amount] of breath) {
         b.quaternion.copy(rest).multiply(delta.setFromAxisAngle(X, Math.sin(time * 1.9) * amount));
       }
       holder.position.y = celebrating ? Math.abs(Math.sin(time * 4.5)) * 0.28 : holder.position.y * Math.exp(-10 * dt);
-      return;
-    }
-    const untilRest = clip ? (restTime - (mixer.time % clip.duration) + clip.duration) % clip.duration : 0;
-    t += dt;
-    mixer.update(dt);
-    const k = Math.min(t / walkSeconds, 1);
-    holder.position.set(THREE.MathUtils.lerp(from.x, to.x, k), 0, THREE.MathUtils.lerp(from.y, to.y, k));
-    // turn to face the table over the last steps
-    const turn = THREE.MathUtils.smoothstep(t, walkSeconds - 0.9, walkSeconds);
-    holder.rotation.y = THREE.MathUtils.lerp(heading, spec.rotY, turn);
-    if (k === 1 && untilRest <= dt) settle(); // arrived: finish the stride, then stand
-  }
-
-  if (t) {
-    holder.position.set(to.x, 0, to.y);
-    holder.rotation.y = spec.rotY;
-    settle();
-  }
-  return { holder, update };
+    },
+  };
 }
 
-/* ---------- the world ---------- */
-export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSettled, onLanded }) {
+/* ---------- the world: first the run, then the feast under the moon ---------- */
+// What the camera must fit in, how high it stands (which is also where the
+// horizon falls), and the moon: low = start, high = fully risen.
+const SHOTS = {
+  run: { halfWidth: 2.9, height: 4.9, midY: 2.15, cameraY: 2.9, moon: { low: 1.9, high: 3.7, radius: 0.95 } },
+  feast: { halfWidth: 3.45, height: 7, midY: 3.05, cameraY: 1.75, moon: { low: -1.5, high: 4.05, radius: 2.4 } },
+};
+const LEAD_Z = -2.2; // the Lamb runs ahead of the other two
+const FLASH_SECONDS = 0.5; // the light covers the screen, then the feast is revealed
+const MOON_SECONDS = 4; // time to enjoy the view before the words arrive
+
+export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSettled, onFinale, onArrived }) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -707,20 +910,26 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   key.shadow.normalBias = 0.03;
   Object.assign(key.shadow.camera, { left: -8, right: 8, top: 7, bottom: -5, near: 1, far: 28 });
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0x8fb8ff, 1.0); // icy edge light from behind
-  rim.position.set(-3, 5, -8);
-  scene.add(rim);
-  const candleLight = new THREE.PointLight(0xffb35c, 9, 9);
-  candleLight.position.set(0, 1.9, 1.5);
-  scene.add(candleLight);
-  const lanternLight = new THREE.PointLight(0xff9a52, 0, 14); // brightens lantern by lantern
-  lanternLight.position.set(0, 3.2, 0.9);
-  scene.add(lanternLight);
+  const moonlight = new THREE.DirectionalLight(0xa8c4ff, 1); // from behind: an edge of light
+  moonlight.position.set(-2, 6, -8);
+  scene.add(moonlight);
+  const warmLight = new THREE.PointLight(0xffa65c, 9, 14); // lanterns and candles
+  scene.add(warmLight);
 
-  const gate = makeGate(config.goal);
-  const lamb = makeLamb();
-  const table = makeTable();
-  scene.add(makeBackdrop(), gate.group, lamb.group, table.group);
+  const backdrop = makeBackdrop(), moon = makeMoon();
+  scene.add(backdrop.group, moon.group);
+
+  const roadside = makeRoadside(config.goal), leader = makeLamb({ running: true });
+  leader.group.position.set(0, 0, LEAD_Z);
+  const runSet = new THREE.Group();
+  runSet.add(roadside.group, leader.group);
+
+  const gate = makeGate(config.goal), lamb = makeLamb(), table = makeTable();
+  lamb.group.position.set(0, 0, -0.75);
+  const feastSet = new THREE.Group();
+  feastSet.add(makeForest(), gate.group, lamb.group, table.group);
+  scene.add(runSet, feastSet);
+
   const fireworks = Array.from({ length: 6 }, () => makeFirework(softGlow()));
   fireworks.forEach((f) => scene.add(f.group));
 
@@ -736,14 +945,15 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   snow.frustumCulled = false;
   scene.add(snow);
 
-  /* ----- camera: fit the banquet into the space the text leaves free ----- */
+  let mode = "run"; // or "feast"
+  let collected = 0, finale = null; // finale: seconds since the last chop landed
+
+  /* ----- camera: fit the action into the space the text leaves free ----- */
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
-  const CONTENT = { halfWidth: 3.45, height: 6.2, midY: 2.62 };
-  const view = { dist: 0, x: 0, y: 0 }, target = { dist: 0, x: 0, y: 0 };
+  const view = { dist: 0, x: 0, y: 0, cameraY: 0 }, target = { ...view };
 
   function applyView() {
-    camera.position.set(0, CONTENT.midY + view.dist * 0.13, view.dist);
-    camera.lookAt(0, CONTENT.midY, 0);
+    camera.position.set(0, view.cameraY, view.dist); // level, so posts and pillars stay upright
     camera.setViewOffset(innerWidth, innerHeight, view.x, view.y, innerWidth, innerHeight);
     camera.updateMatrixWorld();
     scene.fog.near = view.dist + 5;
@@ -751,11 +961,12 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   }
 
   function layout({ snap = false } = {}) {
-    const r = freeRegion();
-    const pxPerUnit = Math.max(20, Math.min((r.right - r.left) / (CONTENT.halfWidth * 2), (r.bottom - r.top) / CONTENT.height));
+    const r = freeRegion(), shot = SHOTS[mode];
+    const pxPerUnit = Math.max(20, Math.min((r.right - r.left) / (shot.halfWidth * 2), (r.bottom - r.top) / shot.height));
     target.dist = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * pxPerUnit);
     target.x = innerWidth / 2 - (r.left + r.right) / 2;
-    target.y = innerHeight / 2 - (r.top + r.bottom) / 2;
+    target.y = innerHeight / 2 - (r.top + r.bottom) / 2 - (shot.midY - shot.cameraY) * pxPerUnit;
+    target.cameraY = shot.cameraY;
     if (snap || calm) Object.assign(view, target);
     applyView();
   }
@@ -765,14 +976,57 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     renderer.setSize(innerWidth, innerHeight, false);
     layout({ snap: true });
   }
+
+  /* ----- characters ----- */
+  const characters = [];
+  let runSpeed = 5;
+
+  function setMode(next) {
+    mode = next;
+    runSet.visible = mode === "run";
+    feastSet.visible = mode === "feast";
+    if (mode === "run") warmLight.position.set(0, 2.4, LEAD_Z + 1.2); // shines from the Lamb
+    else warmLight.position.set(0, 2.6, 1.3);
+    for (const c of characters) place(c);
+    layout({ snap: true });
+  }
+  function place(c) {
+    if (mode === "feast") c.stand(c.spec.feast, 0); // arrived: turned to greet the viewer
+    else if (calm) c.stand(c.spec.run, DOWN_THE_ROAD);
+    else c.run(c.spec.run, c.spec.run.phase);
+  }
+  setMode("run");
   resize();
   addEventListener("resize", resize);
 
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const reflections = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+  pmrem.dispose();
+  const anisotropy = renderer.capabilities.getMaxAnisotropy();
+  backdrop.roadMap.anisotropy = anisotropy;
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const progress = config.models.map(() => 0);
+  Promise.allSettled(config.models.map(async (spec, i) => {
+    const gltf = await loader.loadAsync(config.assetBase + spec.file, (e) => {
+      if (!e.lengthComputable) return;
+      progress[i] = Math.min(1, e.loaded / e.total);
+      onProgress(progress.reduce((a, b) => a + b, 0) / progress.length);
+    });
+    const c = { spec, ...makeCharacter(gltf, spec, { reflections, anisotropy }) };
+    characters.push(c);
+    runSpeed = characters.reduce((sum, one) => sum + one.runSpeed, 0) / characters.length;
+    place(c);
+    scene.add(c.holder);
+  })).then((results) => {
+    results.forEach((r) => r.reason && console.error(r.reason));
+    onModelsSettled(config.models.filter((_, i) => results[i].status === "rejected").map((m) => m.name));
+  });
+
   /* ----- falling lamb ----- */
-  const chopGeo = lambChopGeometry(0.72);
+  const chopGeo = lambChopGeometry(0.58);
   const chopMat = lambMaterial(0.14); // a little glow, so it reads against the night
-  let falling = [], flying = [], popping = [];
-  let spawnTimer = 0, lit = 0, celebrating = false;
+  let falling = [], flying = [];
+  let spawnTimer = 0, pulse = 0;
 
   const ray = new THREE.Vector3();
   function worldAt(px, py, z) { // screen point -> world point on the plane at depth z
@@ -789,16 +1043,17 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     const r = freeRegion();
     const reach = Math.min((r.right - r.left) / 2 - 28, innerHeight * 0.6);
     const px = (r.left + r.right) / 2 + rand(-reach, reach);
-    s.position.copy(worldAt(px, -30, rand(1.8, 2.8)));
-    s.userData.vy = rand(0.95, 1.5);
+    s.position.copy(worldAt(px, -40, rand(2, 2.8)));
+    s.userData.vy = rand(0.8, 1.25);
     s.userData.phase = rand(0, 6);
     scene.add(s);
     falling.push(s);
   }
 
+  const light = new THREE.Vector3(0, 1.3, LEAD_Z); // where collected lamb flies: into the Lamb's light
   function updateChops(dt) {
     spawnTimer -= dt;
-    if (!celebrating && spawnTimer <= 0 && falling.length < 9) {
+    if (mode === "run" && finale === null && spawnTimer <= 0 && falling.length < 9) {
       spawnChop();
       spawnTimer = 0.6;
     }
@@ -812,66 +1067,46 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       return false;
     });
     flying = flying.filter((f) => {
-      f.t = Math.min(1, f.t + dt / 0.65);
+      f.t = Math.min(1, f.t + dt / 0.55);
       const k = easeOut(f.t);
-      f.chop.position.lerpVectors(f.from, f.to, k);
+      f.chop.position.lerpVectors(f.from, light, k);
       f.chop.position.y += Math.sin(k * Math.PI) * 0.6;
       f.chop.rotation.y += dt * 14;
-      f.chop.scale.setScalar(1 - 0.7 * k);
+      f.chop.scale.setScalar(1 - 0.85 * k);
       if (f.t < 1) return true;
       scene.remove(f.chop);
-      land(f.index);
+      land();
       return false;
     });
-    popping = popping.filter((p) => {
-      p.t = Math.min(1, p.t + dt / 0.35);
-      p.obj.scale.setScalar(0.3 + 0.7 * easeOut(p.t) + Math.sin(p.t * Math.PI) * 0.35);
-      return p.t < 1;
-    });
   }
 
-  function pop(obj) {
-    obj.visible = true;
-    popping.push({ obj, t: 0 });
+  function clearChops() {
+    [...falling, ...flying.map((f) => f.chop)].forEach((s) => scene.remove(s));
+    falling = [];
+    flying = [];
   }
 
-  function land(index) {
-    lit++;
-    setLantern(gate.lanterns[index], true);
-    pop(gate.lanterns[index]);
-    // spread the dishes over the whole game; the last one serves the last dish
-    const served = Math.floor((lit / config.goal) * table.dishes.length);
-    table.dishes.slice(0, served).filter((d) => !d.visible).forEach(pop);
-    if (lit === config.goal) {
-      celebrating = true;
-      falling.forEach((s) => scene.remove(s));
-      falling = [];
+  function land() {
+    collected++;
+    pulse = 1;
+    roadside.light(collected);
+    if (collected < config.goal) return;
+    finale = 0;
+    onFinale();
+  }
+
+  function updateFinale(dt) {
+    if (finale === null) return;
+    const before = finale;
+    finale += dt;
+    const passed = (t) => before < t && finale >= t;
+    if (passed(FLASH_SECONDS)) {
+      clearChops();
+      moonY = SHOTS.feast.moon.low;
+      setMode("feast");
     }
-    onLanded(lit - 1);
+    if (passed(FLASH_SECONDS + MOON_SECONDS)) onArrived();
   }
-
-  /* ----- characters ----- */
-  const characters = [];
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const reflections = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
-  pmrem.dispose();
-  const anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const progress = config.models.map(() => 0);
-  Promise.allSettled(config.models.map(async (spec, i) => {
-    const gltf = await loader.loadAsync(config.assetBase + spec.file, (e) => {
-      if (!e.lengthComputable) return;
-      progress[i] = Math.min(1, e.loaded / e.total);
-      onProgress(progress.reduce((a, b) => a + b, 0) / progress.length);
-    });
-    const c = makeCharacter(gltf, spec, { walkIn: !calm, reflections, anisotropy });
-    characters.push(c);
-    c.update(0, false); // put it at the start of its walk before the first frame
-    scene.add(c.holder);
-  })).then((results) => {
-    results.forEach((r) => r.reason && console.error(r.reason));
-    onModelsSettled(config.models.filter((_, i) => results[i].status === "rejected").map((m) => m.name));
-  });
 
   /* ----- loop ----- */
   // Start at full sharpness and step down only if this device cannot keep up.
@@ -888,13 +1123,14 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   }
 
   const clock = new THREE.Clock();
-  let time = 0, shownGlow = 0, nextFirework = 0;
+  let time = 0, distance = 0, glow = 0, moonY = SHOTS.run.moon.low, nextFirework = 0;
+
   function launchFireworks(dt) {
     fireworks.forEach((f) => f.update(dt));
-    if (!celebrating || (nextFirework -= dt) > 0) return;
-    nextFirework = rand(0.3, 0.7);
-    const r = freeRegion(), sky = innerHeight * 0.34;
-    fireworks.find((f) => f.idle)?.burst(worldAt(rand(r.left + 30, r.right - 30), rand(20, sky), -9));
+    if (mode !== "feast" || finale < 2 || (nextFirework -= dt) > 0) return;
+    nextFirework = rand(0.35, 0.8);
+    const r = freeRegion();
+    fireworks.find((f) => f.idle)?.burst(worldAt(rand(r.left + 30, r.right - 30), rand(20, innerHeight * 0.34), -9));
   }
 
   renderer.setAnimationLoop(() => {
@@ -902,31 +1138,52 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     adaptResolution(elapsed);
     const dt = Math.min(elapsed, 0.05);
     time += dt;
-
     const ease = 1 - Math.exp(-4 * dt);
+
+    updateFinale(dt);
     for (const k in view) view[k] += (target[k] - view[k]) * ease;
     applyView();
-
-    characters.forEach((c) => c.update(dt, celebrating && !calm));
+    characters.forEach((c) => c.update(dt, mode === "feast" && !calm));
     updateChops(dt);
 
+    const share = collected / config.goal;
+    glow += (share - glow) * ease;
+    pulse *= Math.exp(-5 * dt);
+
+    // the moon climbs with every chop; at the feast it rises in full
+    const { low, high, radius } = SHOTS[mode].moon;
+    const moonGoal = mode === "run" ? low + share * (high - low) : high;
+    moonY = calm ? moonGoal : moonY + (moonGoal - moonY) * (1 - Math.exp(-(mode === "run" ? 1.5 : 0.95) * dt));
+    moon.place(camera, moonY, radius);
+    moonlight.intensity = mode === "run" ? 0.9 + glow * 0.7 : 1.9;
+    warmLight.intensity = mode === "run" ? 5 + glow * 14 : 20;
+
+    if (mode === "run") {
+      if (!calm) distance += dt * runSpeed;
+      roadside.scroll(distance);
+      backdrop.scroll(distance);
+      leader.glow(Math.min(1.3, glow + pulse * 0.5));
+      leader.group.scale.setScalar(1.3 + pulse * 0.12);
+    } else {
+      lamb.glow(0.25); // the moon is already behind it: stay clear, not blown out
+    }
+
     if (!calm) {
+      const drift = mode === "run" ? runSpeed * 0.35 : 0; // snow streams past while they run
       for (let i = 0; i < SNOW_COUNT; i++) {
         const y = snowPos[i * 3 + 1] - dt * (0.5 + (i % 5) * 0.09);
         snowPos[i * 3 + 1] = y < 0 ? 12 : y;
         snowPos[i * 3] += Math.sin(time * 0.8 + i) * dt * 0.12;
+        const z = snowPos[i * 3 + 2] + drift * dt;
+        snowPos[i * 3 + 2] = z > 5 ? z - 17 : z;
       }
       snowGeo.attributes.position.needsUpdate = true;
-      lamb.wave(time);
+      table.flames.forEach((f, i) => f.scale.set(1, 1.7 + Math.sin(time * 11 + i * 2) * 0.2, 1));
+      (mode === "run" ? leader : lamb).wave(time * (mode === "run" ? 2.2 : 1));
+      if (mode === "run") leader.gallop(time * 11);
       gate.lanterns.forEach((l, i) => { l.rotation.z = Math.sin(time * 1.3 + i * 0.7) * 0.07; });
       launchFireworks(dt);
-      table.flames.forEach((f, i) => f.scale.set(1, 1.7 + Math.sin(time * 11 + i * 2) * 0.2, 1));
-      candleLight.intensity = 9 + Math.sin(time * 9) * 0.6;
     }
-    const glow = lit / config.goal;
-    shownGlow += (glow - shownGlow) * ease;
-    lanternLight.intensity = shownGlow * 20;
-    lamb.glow(shownGlow);
 
     renderer.render(scene, camera);
   });
@@ -946,20 +1203,18 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       const visible = falling.filter((s) => screenOf(s).y > 0);
       return visible.reduce((low, s) => (!low || s.position.y < low.position.y ? s : low), null);
     },
-    sendToGate(chop, index) {
+    collect(chop) {
       falling = falling.filter((s) => s !== chop);
-      const to = gate.lanterns[index].getWorldPosition(new THREE.Vector3());
-      flying.push({ chop, index, from: chop.position.clone(), to, t: 0 });
+      flying.push({ chop, from: chop.position.clone(), t: 0 });
     },
     reset() {
-      [...falling, ...flying.map((f) => f.chop)].forEach((s) => scene.remove(s));
-      falling = [];
-      flying = [];
-      popping = [];
-      lit = 0;
-      celebrating = false;
-      gate.lanterns.forEach((l) => { setLantern(l, false); l.scale.setScalar(1); });
-      table.dishes.forEach((d) => { d.visible = false; });
+      clearChops();
+      collected = 0;
+      finale = null;
+      glow = 0;
+      moonY = SHOTS.run.moon.low;
+      roadside.light(0);
+      setMode("run");
     },
   };
 }

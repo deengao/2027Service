@@ -6,6 +6,11 @@ body { font-family: Georgia, "Times New Roman", serif; color: #f5e7c1; }
 .isHidden { display: none !important; }
 .nowrap { white-space: nowrap; }
 
+/* the flash of light between the road and the feast (see FLASH_SECONDS in scene.js) */
+.flash { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(circle, #fffdf3, #ffe3a1); }
+.flash.isOn { animation: flash 2.2s ease-out; }
+@keyframes flash { 0% { opacity: 0; } 20% { opacity: 1; } 32% { opacity: 1; } 100% { opacity: 0; } }
+
 /* Text sits in a header and a footer; main.js fits the 3D scene in between. */
 .hud { position: absolute; inset: 0; isolation: isolate; pointer-events: none; display: flex; flex-direction: column;
   justify-content: space-between; text-align: center; text-shadow: 0 2px 12px rgba(4,7,18,.9);
