@@ -311,7 +311,7 @@ function makeForest() { // the trees standing behind the feast
   const m = new THREE.Matrix4(), spin = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < pines.count; i++) {
     const x = (i / (pines.count - 1) - 0.5) * 56 + rand(-0.6, 0.6);
-    const size = rand(0.8, 1.7) * (Math.abs(x) < 6 ? 0.72 : 1); // lower in the middle, for the moon
+    const size = rand(0.8, 1.7) * (Math.abs(x) < 4.2 ? 0.3 : Math.abs(x) < 7 ? 0.72 : 1); // low in the middle: nothing stands behind the cross
     m.compose(new THREE.Vector3(x, -0.1, rand(-20, -11)), spin.setFromAxisAngle(up, rand(0, 6)), new THREE.Vector3(size, size, size));
     pines.setMatrixAt(i, m);
   }
@@ -328,7 +328,7 @@ function halo(color, size) {
   return sprite;
 }
 
-/* ---------- New Year gate: one lit lantern per lamb collected ---------- */
+/* ---------- New Year gate ---------- */
 const LANTERN_OFF = 0x54161a, LANTERN_ON = 0xff2a12;
 const GATE = { halfWidth: 1.8, beamY: 4.1 };
 
@@ -378,7 +378,7 @@ function makeRoof(halfWidth, depth, height, tile, gold) {
   return g;
 }
 
-function makeGate(goal) {
+function makeGate() {
   const g = new THREE.Group();
   const red = std(0xa3161c, { roughness: 0.45 });
   const gold = std(0xe0a93a, { roughness: 0.35 });
@@ -416,35 +416,29 @@ function makeGate(goal) {
   sign.add(face);
   g.add(sign);
 
-  // three sagging strings of lanterns
+  // a string of lanterns under the beam, clear of the cross
   const body = new THREE.SphereGeometry(0.15, 28, 20).scale(1, 0.88, 1);
   const trim = mergeGeometries([
     new THREE.CylinderGeometry(0.07, 0.07, 0.035, 16).translate(0, 0.135, 0),
     new THREE.CylinderGeometry(0.07, 0.07, 0.035, 16).translate(0, -0.135, 0),
     new THREE.CylinderGeometry(0.012, 0.028, 0.13, 8).translate(0, -0.215, 0),
   ]);
-  const rows = 3, perRow = Math.ceil(goal / rows);
-  const lanterns = [];
-  for (let row = 0; row < rows; row++) {
-    const at = (x) => new THREE.Vector3(x, 2.94 + row * 0.42 + (x / w) ** 2 * 0.2, 0.1);
-    const cord = new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map((k) => at(k * w).setY(at(k * w).y + 0.15)));
-    g.add(mesh(new THREE.TubeGeometry(cord, 30, 0.008, 5), gold));
-    const inRow = Math.min(perRow, goal - row * perRow);
-    for (let i = 0; i < inRow; i++) {
-      const x = ((i + 0.5) / inRow - 0.5) * (w * 2 - 0.16);
-      const l = mesh(body, std(LANTERN_OFF, { roughness: 0.5 }), 0, 0, 0);
-      l.position.copy(at(x));
-      l.castShadow = false;
-      const trimming = mesh(trim, gold);
-      trimming.castShadow = false;
-      l.add(trimming);
-      l.userData.halo = halo(0xff7a2a, 0.85);
-      l.add(l.userData.halo);
-      setLantern(l, true);
-      g.add(l);
-      lanterns.push(l);
-    }
-  }
+  const COUNT = 9;
+  const at = (x) => new THREE.Vector3(x, beamY - 0.5 + (x / w) ** 2 * 0.16, 0.1);
+  const cord = new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map((k) => at(k * w).add(new THREE.Vector3(0, 0.17, 0))));
+  g.add(mesh(new THREE.TubeGeometry(cord, 30, 0.008, 5), gold));
+  const lanterns = Array.from({ length: COUNT }, (_, i) => {
+    const l = mesh(body, std(LANTERN_OFF, { roughness: 0.5 }));
+    l.position.copy(at(((i + 0.5) / COUNT - 0.5) * (w * 2 - 0.16)));
+    l.castShadow = false;
+    const trimming = mesh(trim, gold);
+    trimming.castShadow = false;
+    l.userData.halo = halo(0xff7a2a, 0.85);
+    l.add(trimming, l.userData.halo);
+    setLantern(l, true);
+    g.add(l);
+    return l;
+  });
   g.position.set(0, 0, -1.7);
   return { group: g, lanterns };
 }
@@ -456,14 +450,68 @@ function setLantern(l, lit) {
   l.userData.halo.visible = lit;
 }
 
-/* ---------- the Lamb: a glowing figure with halo and cross banner ---------- */
-// Standing it is seen from the side; running it leads the way down the road.
-function makeLamb({ running = false } = {}) {
+/* ---------- the Lamb, laid down on the altar before the cross ---------- */
+const ALTAR_Y = 1.15;
+
+function makeAltar() {
   const g = new THREE.Group();
-  const wool = std(0xfff3dc, { emissive: 0xffc46b, emissiveIntensity: 0.1, roughness: 0.9 });
-  const skin = std(0xf3d9bd, { emissive: 0xffb060, emissiveIntensity: 0.08, roughness: 0.7 });
-  const gold = std(0xf2bd4b, { emissive: 0xd98a12, emissiveIntensity: 0.35, roughness: 0.3 });
-  const dark = std(0x2b1a14, { roughness: 0.3 });
+  const stone = std(0xb9b2a8, { roughness: 0.8 });
+  const linen = std(0xfffaf0, { roughness: 0.95 });
+  const crimson = std(0x9c1220, { roughness: 0.9 });
+  const gold = std(0xe0a93a, { emissive: 0xd98a12, emissiveIntensity: 0.4, roughness: 0.3 });
+  const wood = std(0xffffff, { map: woodGrain(), color: 0xa98a70, roughness: 0.85 });
+
+  const box = (w, h, d, material, x, y, z) => g.add(mesh(new THREE.BoxGeometry(w, h, d), material, x, y, z));
+  box(2.7, ALTAR_Y - 0.1, 0.85, stone, 0, (ALTAR_Y - 0.1) / 2, 0);
+  box(3, 0.1, 1.05, stone, 0, ALTAR_Y - 0.06, 0);
+  box(3.1, 0.12, 1.5, stone, 0, 0.06, 0.1); // step
+  // white linen over the altar, a crimson cloth beneath the Lamb
+  box(2.74, 0.02, 1.09, linen, 0, ALTAR_Y, 0);
+  box(2.74, 0.4, 0.02, linen, 0, ALTAR_Y - 0.19, 0.545);
+  box(1.3, 0.022, 1.11, crimson, 0, ALTAR_Y + 0.004, 0);
+  box(1.3, 0.72, 0.022, crimson, 0, ALTAR_Y - 0.35, 0.552);
+  box(1.3, 0.03, 0.026, gold, 0, ALTAR_Y - 0.68, 0.554);
+
+  // the cross
+  box(0.17, 3.2, 0.15, wood, 0, 1.6, -0.66);
+  box(1.5, 0.17, 0.15, wood, 0, 2.62, -0.66);
+
+  const lamb = makeLamb(gold);
+  lamb.position.set(-0.12, ALTAR_Y + 0.01, 0.04);
+  lamb.scale.setScalar(1.28);
+  g.add(lamb);
+  const light = halo(0xffdca0, 4.4);
+  light.material.opacity = 0.3;
+  light.position.set(0, ALTAR_Y + 0.5, -0.45);
+  g.add(light);
+
+  // the bread and the cup
+  g.add(mesh(new THREE.SphereGeometry(0.15, 24, 16).scale(1, 0.55, 0.9), std(0xc98a3f), 0.9, ALTAR_Y + 0.08, 0.4));
+  const cup = new THREE.LatheGeometry([[0, 0], [0.075, 0], [0.07, 0.015], [0.02, 0.04], [0.018, 0.13], [0.06, 0.17], [0.085, 0.23], [0.088, 0.3], [0.076, 0.3], [0.07, 0.25]].map(([x, y]) => new THREE.Vector2(x, y)), 28);
+  const gilt = std(0xe0a93a, { roughness: 0.3, side: THREE.DoubleSide });
+  const chalice = mesh(cup, gilt, 1.2, ALTAR_Y + 0.01, 0.3);
+  chalice.scale.setScalar(1.25);
+  chalice.add(mesh(new THREE.CircleGeometry(0.076, 24).rotateX(-Math.PI / 2), std(0x6d0a1c, { roughness: 0.2 }), 0, 0.28, 0));
+  g.add(chalice);
+
+  const flames = [-1.3, 1.3].map((x) => {
+    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.42, 12), std(0xfef3c7), x, ALTAR_Y + 0.21, -0.2));
+    const flame = mesh(new THREE.SphereGeometry(0.05, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffc35a }), x, ALTAR_Y + 0.5, -0.2);
+    flame.castShadow = false;
+    const glow = halo(0xff9a3c, 0.9);
+    glow.position.copy(flame.position);
+    g.add(flame, glow);
+    return flame;
+  });
+  g.position.set(0, 0, -0.75);
+  return { group: g, flames };
+}
+
+function makeLamb(gold) {
+  const g = new THREE.Group();
+  const wool = std(0xfff3dc, { emissive: 0xffc98a, emissiveIntensity: 0.16, roughness: 0.9 });
+  const skin = std(0xf0d6ba, { emissive: 0xffb060, emissiveIntensity: 0.1, roughness: 0.7 });
+  const dark = std(0x3a241b, { roughness: 0.5 });
 
   // wool: curls spread evenly over an egg shape
   const fleece = (count, rx, ry, rz, curl, keep = () => true) => {
@@ -476,101 +524,47 @@ function makeLamb({ running = false } = {}) {
     return mergeGeometries(parts);
   };
 
-  g.add(mesh(fleece(130, 0.5, 0.33, 0.31, 0.085), wool, 0, 0.74, 0));
-  g.add(mesh(fleece(40, 0.19, 0.25, 0.19, 0.07), wool, -0.42, 0.97, 0.03)); // neck
-  g.add(mesh(new THREE.SphereGeometry(0.1, 14, 10), wool, 0.57, 0.8, 0)); // tail
-  const legs = [[-0.3, 0.15], [-0.25, -0.15], [0.3, 0.15], [0.34, -0.15]].map(([x, z]) => {
-    const leg = new THREE.Group(); // turns at the hip
-    leg.position.set(x, 0.53, z);
-    leg.add(mesh(new THREE.CylinderGeometry(0.062, 0.05, 0.5, 14), skin, 0, -0.25, 0));
-    leg.add(mesh(new THREE.CylinderGeometry(0.055, 0.066, 0.08, 14), dark, 0, -0.49, 0));
-    g.add(leg);
-    return leg;
-  });
+  g.add(mesh(fleece(140, 0.52, 0.26, 0.31, 0.082), wool, 0.12, 0.28, -0.02)); // lying on its side
+  g.add(mesh(fleece(40, 0.24, 0.17, 0.19, 0.066), wool, -0.38, 0.22, 0.05)); // neck, sunk down
+  g.add(mesh(new THREE.SphereGeometry(0.09, 14, 10), wool, 0.7, 0.2, 0));
 
+  // legs stretched out together, at rest
+  for (const [x, y, z, turn] of [[-0.16, 0.07, 0.3, 0.5], [-0.1, 0.16, 0.28, 0.32], [0.34, 0.07, 0.3, -0.3], [0.42, 0.16, 0.27, -0.14]]) {
+    const leg = new THREE.Group();
+    leg.position.set(x, y, z);
+    leg.rotation.set(0, turn - Math.PI / 2 - 0.5, 0);
+    leg.add(mesh(new THREE.CapsuleGeometry(0.05, 0.3, 4, 12).rotateZ(Math.PI / 2), skin, 0.14, 0, 0));
+    leg.add(mesh(new THREE.CylinderGeometry(0.05, 0.056, 0.08, 14).rotateZ(Math.PI / 2), dark, 0.36, 0, 0));
+    g.add(leg);
+  }
+
+  // the head laid on the cloth, eyes closed
   const head = new THREE.Group();
   head.add(mesh(new THREE.SphereGeometry(0.17, 24, 18).scale(0.92, 1.1, 1), skin));
   head.add(mesh(new THREE.SphereGeometry(0.115, 20, 14).scale(0.95, 0.85, 1.15), skin, 0, -0.07, 0.13));
   head.add(mesh(fleece(46, 0.17, 0.16, 0.16, 0.06, (x, y, z) => y > 0.1 && z < 0.72), wool, 0, 0.075, -0.03));
   for (const side of [-1, 1]) {
-    const ear = mesh(new THREE.SphereGeometry(0.1, 14, 10).scale(1.25, 0.42, 0.6), skin, side * 0.235, 0.02, -0.02);
-    ear.rotation.z = side * -0.35;
+    const ear = mesh(new THREE.SphereGeometry(0.1, 14, 10).scale(1.25, 0.42, 0.6), skin, side * 0.235, -0.01, -0.02);
+    ear.rotation.z = side * -0.6;
     head.add(ear);
-    head.add(mesh(new THREE.SphereGeometry(0.026, 12, 10), dark, side * 0.085, 0.03, 0.148));
+    const lid = mesh(new THREE.TorusGeometry(0.036, 0.0085, 8, 16, Math.PI), dark, side * 0.082, 0.035, 0.158);
+    lid.rotation.set(0.1, side * 0.45, Math.PI);
+    head.add(lid);
     head.add(mesh(new THREE.SphereGeometry(0.011, 8, 6), dark, side * 0.028, -0.055, 0.258));
   }
-  const ring = mesh(new THREE.TorusGeometry(0.37, 0.02, 12, 56), gold, 0, 0.05, -0.16);
-  head.add(ring);
-  for (const [sx, sy, x, y] of [[0.05, 0.36, 0, 0.24], [0.36, 0.05, 0.2, 0.05], [0.36, 0.05, -0.2, 0.05]]) {
-    head.add(mesh(new THREE.BoxGeometry(sx, sy, 0.02), gold, x, y, -0.17));
-  }
-  head.position.set(-0.56, 1.26, running ? 0.03 : 0.13);
-  head.rotation.y = running ? -Math.PI / 2 : -0.12;
+  head.position.set(-0.66, 0.2, 0.16);
+  head.rotation.set(0.12, -0.15, 0.5);
   g.add(head);
 
-  // the banner of the risen Lamb: a red cross on white
-  const cloth = canvasTexture(256, 160, (c) => {
-    c.fillStyle = "#fffaf0";
-    c.fillRect(0, 0, 256, 160);
-    c.fillStyle = "#c4161c";
-    c.fillRect(0, 64, 256, 32);
-    c.fillRect(74, 0, 32, 160);
-  });
-  const flagGeo = new THREE.PlaneGeometry(0.7, 0.42, 24, 2).translate(0.35, 0, 0);
-  for (let i = 25; i < 50; i++) flagGeo.attributes.position.setX(i, flagGeo.attributes.position.getX(i) * 0.7); // swallowtail
-  const flag = mesh(flagGeo, std(0xffffff, { map: cloth, side: THREE.DoubleSide, emissive: 0xffffff, emissiveMap: cloth, emissiveIntensity: 0.22 }), 0.1, 1.6, -0.2);
-  const rest = flagGeo.attributes.position.array.slice();
-  const wave = (time) => {
-    const p = flagGeo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = rest[i * 3];
-      p.setZ(i, Math.sin(x * 9 - time * 3) * 0.09 * x);
-      p.setY(i, rest[i * 3 + 1] + Math.sin(x * 6 - time * 2.4) * 0.03 * x);
-    }
-    p.needsUpdate = true;
-    flagGeo.computeVertexNormals();
-  };
-  wave(0);
-  if (running) flag.rotation.y = 1.2; // stream back and to the side, so the cross is seen
-  g.add(flag);
-  g.add(mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.75, 10), gold, 0.1, 1.02, -0.2));
-  g.add(mesh(new THREE.BoxGeometry(0.035, 0.2, 0.035), gold, 0.1, 1.95, -0.2));
-  g.add(mesh(new THREE.BoxGeometry(0.14, 0.035, 0.035), gold, 0.1, 1.97, -0.2));
-
-  const aura = halo(0xffc766, 4.2);
-  aura.position.set(-0.05, 1, -0.5);
-  aura.material.opacity = 0;
-  g.add(aura);
-
-  const root = new THREE.Group();
-  root.add(g);
-  if (running) {
-    g.rotation.y = -Math.PI / 2;
-  } else {
-    root.add(mesh(new THREE.CylinderGeometry(0.82, 0.92, 0.96, 40), std(0xa3161c, { roughness: 0.5 }), 0, 0.48, 0));
-    for (const y of [0.1, 0.98]) root.add(mesh(new THREE.CylinderGeometry(0.88, 0.88, 0.06, 40), std(0xe0a93a, { roughness: 0.35 }), 0, y, 0));
-    g.position.y = 1.01;
-  }
-
-  return {
-    group: root,
-    gallop(phase) {
-      legs.forEach((leg, i) => { leg.rotation.z = Math.sin(phase + (i < 2 ? 0 : 2.4) + (i % 2) * 0.5) * 0.75; });
-      g.position.y = 0.06 + Math.abs(Math.sin(phase / 2 + 0.4)) * 0.16;
-      g.rotation.z = Math.sin(phase + 0.6) * 0.07;
-      head.rotation.x = Math.sin(phase) * 0.06;
-    },
-    wave,
-    glow(k) { // 0 = waiting, 1 = all collected
-      wool.emissiveIntensity = 0.1 + 0.45 * k;
-      skin.emissiveIntensity = 0.08 + 0.3 * k;
-      gold.emissiveIntensity = 0.35 + 0.9 * k;
-      aura.material.opacity = 0.5 * k;
-    },
-  };
+  const ring = new THREE.Group(); // the halo
+  ring.add(mesh(new THREE.TorusGeometry(0.34, 0.018, 12, 56), gold));
+  for (const [w, h, x, y] of [[0.045, 0.32, 0, 0.18], [0.32, 0.045, 0.18, 0], [0.32, 0.045, -0.18, 0]]) ring.add(mesh(new THREE.BoxGeometry(w, h, 0.018), gold, x, y, 0));
+  ring.position.set(-0.64, 0.34, -0.06);
+  g.add(ring);
+  return g;
 }
 
-/* ---------- lamb chops: what falls from the sky, and the main dish ---------- */
+/* ---------- lamb chops: what falls from the sky ---------- */
 function paint(geometry, color) {
   const g = geometry.index ? geometry.toNonIndexed() : geometry;
   const p = g.attributes.position, out = new Float32Array(p.count * 3), c = new THREE.Color();
@@ -619,84 +613,6 @@ function lambChopGeometry(size) {
 }
 const lambMaterial = (glow = 0) =>
   std(0xffffff, { vertexColors: true, roughness: 0.42, emissive: 0xff8a3a, emissiveIntensity: glow });
-
-/* ---------- banquet table: set for the feast ---------- */
-const sphereFood = (color, r, sy = 1, x = 0, z = 0) => {
-  const s = mesh(new THREE.SphereGeometry(r, 16, 12), std(color, { roughness: 0.55 }), x, 0.03 + r * sy, z);
-  s.scale.y = sy;
-  return s;
-};
-const FOOD = {
-  loaves: () => [-0.08, 0.08].map((z) => {
-    const loaf = mesh(new THREE.CapsuleGeometry(0.075, 0.17, 4, 12), std(0xc98a3f), 0, 0.09, z);
-    loaf.rotation.z = Math.PI / 2;
-    return loaf;
-  }),
-  fish: () => [-0.07, 0.08].flatMap((z) => {
-    const body = sphereFood(0x9fb4c4, 0.14, 0.4, -0.02, z);
-    body.scale.z = 0.42;
-    const tail = mesh(new THREE.ConeGeometry(0.06, 0.09, 4), std(0x7f97a9), 0.15, 0.085, z);
-    tail.rotation.z = Math.PI / 2;
-    return [body, tail];
-  }),
-  lamb: () => { // a rack of chops, bones up
-    const chop = lambChopGeometry(0.4), material = lambMaterial();
-    const rack = [-2, -1, 0, 1, 2].map((i) => {
-      const c = mesh(chop, material, i * 0.066, 0.25, 0);
-      c.rotation.set(0, Math.PI / 2 - 0.35, 0);
-      return c;
-    });
-    return [...rack, ...[-0.16, 0, 0.16].map((x) => sphereFood(0x4f8f2f, 0.035, 0.7, x, 0.17))];
-  },
-  mandarins: () => [[-0.08, -0.05], [0.08, -0.05], [0, 0.08], [0, -0.01, 0.1]].flatMap(([x, z, up = 0]) => [
-    sphereFood(0xf58a12, 0.08, 0.9, x, z).translateY(up),
-    sphereFood(0x3f8a2c, 0.018, 1, x, z).translateY(up + 0.135),
-  ]),
-  dumplings: () => [[-0.1, -0.04], [0.02, -0.08], [0.11, 0.02], [-0.04, 0.07], [0.02, -0.01, 0.06]].map(([x, z, up = 0], i) => {
-    const d = sphereFood(0xfbeccb, 0.07, 0.75, x, z);
-    d.scale.x = 1.35;
-    d.rotation.y = i * 1.3;
-    return d.translateY(up);
-  }),
-};
-const MENU = ["loaves", "mandarins", "lamb", "dumplings", "fish", "dumplings", "fish", "mandarins", "loaves"]; // back row of 5, front row of 4
-
-function makeTable() {
-  const g = new THREE.Group();
-  const wood = std(0xffffff, { map: woodGrain(), roughness: 0.7 });
-  const gold = std(0xe0a93a, { roughness: 0.35 });
-  const cloth = std(0xa51d2a, { roughness: 0.95 });
-  const white = std(0xf8fafc, { roughness: 0.35 });
-  g.add(mesh(new THREE.BoxGeometry(2.7, 0.12, 1.15), wood, 0, 0.82, 0));
-  g.add(mesh(new THREE.BoxGeometry(2.1, 0.02, 1.19), cloth, 0, 0.885, 0));
-  g.add(mesh(new THREE.BoxGeometry(2.1, 0.3, 0.02), cloth, 0, 0.745, 0.59));
-  g.add(mesh(new THREE.BoxGeometry(2.1, 0.035, 0.026), gold, 0, 0.625, 0.59));
-  for (const x of [-1, 1]) g.add(mesh(new THREE.BoxGeometry(0.035, 0.024, 1.19), gold, x, 0.886, 0));
-  for (const x of [-1.2, 1.2]) {
-    for (const z of [-0.45, 0.45]) g.add(mesh(new THREE.BoxGeometry(0.12, 0.8, 0.12), wood, x, 0.4, z));
-  }
-
-  MENU.forEach((name, i) => {
-    const d = new THREE.Group();
-    d.add(mesh(new THREE.CylinderGeometry(0.22, 0.16, 0.04, 24), white), ...FOOD[name]());
-    const backRow = i < 5;
-    d.position.set(backRow ? (i - 2) * 0.5 : (i - 6.5) * 0.52, 0.92, backRow ? -0.27 : 0.27);
-    g.add(d);
-  });
-
-  const flames = [-1.25, 1.25].map((x) => {
-    g.add(mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.32, 12), std(0xfef3c7), x, 1.04, 0));
-    const flame = mesh(new THREE.SphereGeometry(0.05, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffc35a }), x, 1.28, 0);
-    flame.castShadow = false;
-    const glow = halo(0xff9a3c, 0.9);
-    glow.position.copy(flame.position);
-    g.add(flame, glow);
-    return flame;
-  });
-
-  g.position.set(0, 0, 0.9);
-  return { group: g, flames };
-}
 
 /* ---------- New Year fireworks ---------- */
 const FIREWORK_COLORS = [0xffd35c, 0xff4a3a, 0xff9a3c, 0xfff1c9, 0x7fd0ff];
@@ -762,7 +678,7 @@ function makeFirework(map) {
   };
 }
 
-/* ---------- Garrosh + Butcher: run down the road, then stand at the table ---------- */
+/* ---------- Garrosh + Butcher: run down the road, then stand before the altar ---------- */
 
 const DOWN_THE_ROAD = Math.PI; // facing the way they run, as in 2026
 
@@ -843,12 +759,15 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
   const delta = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
   let standing = false, time = Math.sign(spec.feast.x);
 
-  function stand({ x, z }, facing) {
+  function stand({ x, z }, facing, bow = 0) {
     standing = true;
     mixer.stopAllAction();
     for (const [b, position, quaternion] of pose) {
       b.position.copy(position);
       b.quaternion.copy(quaternion);
+    }
+    for (const [name, share] of [["Spine", 0.35], ["Spine01", 0.3], ["neck", 0.5], ["Head", 0.6]]) {
+      bone(name)?.quaternion.multiply(delta.setFromAxisAngle(X, bow * share));
     }
     for (const part of breath) part[1].copy(part[0].quaternion);
     holder.position.set(x, 0, z);
@@ -866,27 +785,25 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
       holder.position.set(x, 0, z);
       holder.rotation.y = DOWN_THE_ROAD;
     },
-    update(dt, celebrating) {
+    update(dt) {
       time += dt;
       if (!standing) return void mixer.update(dt);
       for (const [b, rest, amount] of breath) {
         b.quaternion.copy(rest).multiply(delta.setFromAxisAngle(X, Math.sin(time * 1.9) * amount));
       }
-      holder.position.y = celebrating ? Math.abs(Math.sin(time * 4.5)) * 0.28 : holder.position.y * Math.exp(-10 * dt);
     },
   };
 }
 
-/* ---------- the world: first the run, then the feast under the moon ---------- */
+/* ---------- the world: first the run, then the Lamb under the moon ---------- */
 // What the camera must fit in, how high it stands (which is also where the
 // horizon falls), and the moon: low = start, high = fully risen.
 const SHOTS = {
   run: { halfWidth: 2.9, height: 4.9, midY: 2.15, cameraY: 2.9, moon: { low: 1.9, high: 3.7, radius: 0.95 } },
-  feast: { halfWidth: 3.45, height: 7, midY: 3.05, cameraY: 1.75, moon: { low: -1.5, high: 4.05, radius: 2.4 } },
+  feast: { halfWidth: 3.75, height: 7, midY: 3.05, cameraY: 2.05, moon: { low: -1.5, high: 4.05, radius: 2.4 } },
 };
-const LEAD_Z = -2.2; // the Lamb runs ahead of the other two
 const FLASH_SECONDS = 0.5; // the light covers the screen, then the feast is revealed
-const MOON_SECONDS = 4; // time to enjoy the view before the words arrive
+const MOON_SECONDS = 6; // a quiet moment before the words and the fireworks
 
 export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSettled, onFinale, onArrived }) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -919,15 +836,12 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   const backdrop = makeBackdrop(), moon = makeMoon();
   scene.add(backdrop.group, moon.group);
 
-  const roadside = makeRoadside(config.goal), leader = makeLamb({ running: true });
-  leader.group.position.set(0, 0, LEAD_Z);
-  const runSet = new THREE.Group();
-  runSet.add(roadside.group, leader.group);
+  const roadside = makeRoadside(config.goal);
+  const runSet = roadside.group;
 
-  const gate = makeGate(config.goal), lamb = makeLamb(), table = makeTable();
-  lamb.group.position.set(0, 0, -0.75);
+  const gate = makeGate(), altar = makeAltar();
   const feastSet = new THREE.Group();
-  feastSet.add(makeForest(), gate.group, lamb.group, table.group);
+  feastSet.add(makeForest(), gate.group, altar.group);
   scene.add(runSet, feastSet);
 
   const fireworks = Array.from({ length: 6 }, () => makeFirework(softGlow()));
@@ -985,13 +899,13 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     mode = next;
     runSet.visible = mode === "run";
     feastSet.visible = mode === "feast";
-    if (mode === "run") warmLight.position.set(0, 2.4, LEAD_Z + 1.2); // shines from the Lamb
+    if (mode === "run") warmLight.position.set(0, 3, -1); // the lanterns over the road
     else warmLight.position.set(0, 2.6, 1.3);
     for (const c of characters) place(c);
     layout({ snap: true });
   }
   function place(c) {
-    if (mode === "feast") c.stand(c.spec.feast, 0); // arrived: turned to greet the viewer
+    if (mode === "feast") c.stand(c.spec.feast, DOWN_THE_ROAD + Math.sign(c.spec.feast.x) * 0.38, 0.2); // heads bowed toward the Lamb
     else if (calm) c.stand(c.spec.run, DOWN_THE_ROAD);
     else c.run(c.spec.run, c.spec.run.phase);
   }
@@ -1026,7 +940,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   const chopGeo = lambChopGeometry(0.58);
   const chopMat = lambMaterial(0.14); // a little glow, so it reads against the night
   let falling = [], flying = [];
-  let spawnTimer = 0, pulse = 0;
+  let spawnTimer = 0;
 
   const ray = new THREE.Vector3();
   function worldAt(px, py, z) { // screen point -> world point on the plane at depth z
@@ -1050,7 +964,6 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     falling.push(s);
   }
 
-  const light = new THREE.Vector3(0, 1.3, LEAD_Z); // where collected lamb flies: into the Lamb's light
   function updateChops(dt) {
     spawnTimer -= dt;
     if (mode === "run" && finale === null && spawnTimer <= 0 && falling.length < 9) {
@@ -1069,7 +982,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     flying = flying.filter((f) => {
       f.t = Math.min(1, f.t + dt / 0.55);
       const k = easeOut(f.t);
-      f.chop.position.lerpVectors(f.from, light, k);
+      f.chop.position.lerpVectors(f.from, f.to, k);
       f.chop.position.y += Math.sin(k * Math.PI) * 0.6;
       f.chop.rotation.y += dt * 14;
       f.chop.scale.setScalar(1 - 0.85 * k);
@@ -1088,7 +1001,6 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
 
   function land() {
     collected++;
-    pulse = 1;
     roadside.light(collected);
     if (collected < config.goal) return;
     finale = 0;
@@ -1127,7 +1039,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
 
   function launchFireworks(dt) {
     fireworks.forEach((f) => f.update(dt));
-    if (mode !== "feast" || finale < 2 || (nextFirework -= dt) > 0) return;
+    if (mode !== "feast" || finale < FLASH_SECONDS + MOON_SECONDS || (nextFirework -= dt) > 0) return;
     nextFirework = rand(0.35, 0.8);
     const r = freeRegion();
     fireworks.find((f) => f.idle)?.burst(worldAt(rand(r.left + 30, r.right - 30), rand(20, innerHeight * 0.34), -9));
@@ -1143,12 +1055,11 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     updateFinale(dt);
     for (const k in view) view[k] += (target[k] - view[k]) * ease;
     applyView();
-    characters.forEach((c) => c.update(dt, mode === "feast" && !calm));
+    characters.forEach((c) => c.update(dt));
     updateChops(dt);
 
     const share = collected / config.goal;
     glow += (share - glow) * ease;
-    pulse *= Math.exp(-5 * dt);
 
     // the moon climbs with every chop; at the feast it rises in full
     const { low, high, radius } = SHOTS[mode].moon;
@@ -1162,10 +1073,6 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       if (!calm) distance += dt * runSpeed;
       roadside.scroll(distance);
       backdrop.scroll(distance);
-      leader.glow(Math.min(1.3, glow + pulse * 0.5));
-      leader.group.scale.setScalar(1.3 + pulse * 0.12);
-    } else {
-      lamb.glow(0.25); // the moon is already behind it: stay clear, not blown out
     }
 
     if (!calm) {
@@ -1178,9 +1085,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
         snowPos[i * 3 + 2] = z > 5 ? z - 17 : z;
       }
       snowGeo.attributes.position.needsUpdate = true;
-      table.flames.forEach((f, i) => f.scale.set(1, 1.7 + Math.sin(time * 11 + i * 2) * 0.2, 1));
-      (mode === "run" ? leader : lamb).wave(time * (mode === "run" ? 2.2 : 1));
-      if (mode === "run") leader.gallop(time * 11);
+      altar.flames.forEach((f, i) => f.scale.set(1, 1.7 + Math.sin(time * 11 + i * 2) * 0.2, 1));
       gate.lanterns.forEach((l, i) => { l.rotation.z = Math.sin(time * 1.3 + i * 0.7) * 0.07; });
       launchFireworks(dt);
     }
@@ -1205,7 +1110,8 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     },
     collect(chop) {
       falling = falling.filter((s) => s !== chop);
-      flying.push({ chop, from: chop.position.clone(), t: 0 });
+      const near = [...config.models].sort((a, b) => Math.abs(a.run.x - chop.position.x) - Math.abs(b.run.x - chop.position.x))[0];
+      flying.push({ chop, from: chop.position.clone(), to: new THREE.Vector3(near.run.x, near.height * 0.62, near.run.z), t: 0 });
     },
     reset() {
       clearChops();
