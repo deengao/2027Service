@@ -11,7 +11,6 @@ const MAX_PIXEL_RATIO = 2.5; // sharp on phone screens; lowered while running if
 
 const std = (color, extra) => new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra });
 const rand = (min, max) => min + Math.random() * (max - min);
-const easeOut = (t) => 1 - (1 - t) ** 3;
 
 function mesh(geometry, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geometry, material);
@@ -759,8 +758,36 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
   const delta = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
   let standing = false, time = Math.sign(spec.feast.x);
 
+  // While running, the arm nearer the partner can be raised on top of the clip:
+  // 0 = the clip's own swing, about 1.5 = straight out sideways, more = up high.
+  const inner = spec.run.x < 0 ? { name: "Right", sign: 1 } : { name: "Left", sign: -1 };
+  const arm = bone(`${inner.name}Arm`), forearm = bone(`${inner.name}ForeArm`), hand = bone(`${inner.name}Hand`);
+  const clipArm = new THREE.Quaternion(), clipForearm = new THREE.Quaternion(), parentTurn = new THREE.Quaternion(), axis = new THREE.Vector3();
+  const hanging = (b) => pose.find(([one]) => one === b)[2];
+  let reach = 0, reachGoal = 0, raised = false;
+  function dropArm() { // hand the bones back to the clip exactly as it left them
+    if (!raised) return;
+    arm.quaternion.copy(clipArm);
+    forearm.quaternion.copy(clipForearm);
+    raised = false;
+  }
+  function raiseArm(dt) {
+    reach += (reachGoal - reach) * (1 - Math.exp(-15 * dt));
+    if (reach < 0.02) return;
+    clipArm.copy(arm.quaternion);
+    clipForearm.copy(forearm.quaternion);
+    raised = true;
+    holder.updateMatrixWorld(true);
+    axis.set(0, 0, inner.sign).applyQuaternion(arm.parent.getWorldQuaternion(parentTurn).invert());
+    const steady = Math.min(1, reach); // ease out of the running swing, arm hanging and elbow straight, then lift
+    arm.quaternion.slerp(hanging(arm), steady).premultiply(delta.setFromAxisAngle(axis, reach));
+    forearm.quaternion.slerp(hanging(forearm), steady);
+  }
+
   function stand({ x, z }, facing, bow = 0) {
     standing = true;
+    dropArm();
+    reach = reachGoal = 0;
     mixer.stopAllAction();
     for (const [b, position, quaternion] of pose) {
       b.position.copy(position);
@@ -778,6 +805,8 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
     holder,
     runSpeed,
     stand,
+    reachFor(angle) { reachGoal = angle; },
+    handAt: (out) => hand.getWorldPosition(out),
     run({ x, z }, phase) {
       standing = false;
       run.reset().play();
@@ -787,7 +816,12 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
     },
     update(dt) {
       time += dt;
-      if (!standing) return void mixer.update(dt);
+      if (!standing) {
+        dropArm();
+        mixer.update(dt);
+        raiseArm(dt);
+        return;
+      }
       for (const [b, rest, amount] of breath) {
         b.quaternion.copy(rest).multiply(delta.setFromAxisAngle(X, Math.sin(time * 1.9) * amount));
       }
@@ -979,18 +1013,51 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       scene.remove(s);
       return false;
     });
+    updatePasses(dt);
+  }
+
+  // A tapped chop drops into Garrosh's hand, and he tosses it across to Butcher.
+  const CATCH_SECONDS = 0.5, TOSS_SECONDS = 0.62;
+  const handOf = (i, out) => {
+    const spec = config.models[i], c = characters.find((one) => one.spec === spec);
+    return c ? c.handAt(out) : out.set(spec.run.x * 0.6, spec.height * 0.7, spec.run.z); // model missing: where it would be
+  };
+  const garroshHand = new THREE.Vector3(), butcherHand = new THREE.Vector3();
+  let sinceToss = Infinity, sinceCatch = Infinity;
+  function updatePasses(dt) {
+    sinceToss += dt;
+    sinceCatch += dt;
+    handOf(0, garroshHand);
+    handOf(1, butcherHand);
     flying = flying.filter((f) => {
-      f.t = Math.min(1, f.t + dt / 0.55);
-      const k = easeOut(f.t);
-      f.chop.position.lerpVectors(f.from, f.to, k);
-      f.chop.position.y += Math.sin(k * Math.PI) * 0.6;
-      f.chop.rotation.y += dt * 14;
-      f.chop.scale.setScalar(1 - 0.85 * k);
-      if (f.t < 1) return true;
-      scene.remove(f.chop);
+      const { chop } = f;
+      f.t += dt / (f.tossed ? TOSS_SECONDS : CATCH_SECONDS);
+      const k = Math.min(1, f.t);
+      if (!f.tossed) {
+        chop.position.lerpVectors(f.from, garroshHand, k * k * (3 - 2 * k));
+        chop.rotation.z += dt * 5;
+        chop.scale.setScalar(1 - 0.15 * k);
+        if (k < 1) return true;
+        f.tossed = true;
+        f.t = 0;
+        f.from.copy(garroshHand);
+        sinceToss = 0;
+        return true;
+      }
+      chop.position.lerpVectors(f.from, butcherHand, k);
+      chop.position.y += Math.sin(k * Math.PI) * 1.05; // a good high lob
+      chop.rotation.z -= dt * 13;
+      if (k < 1) return true;
+      scene.remove(chop);
+      sinceCatch = 0;
       land();
       return false;
     });
+    const coming = flying.some((f) => !f.tossed && f.t > 0.15), crossing = flying.some((f) => f.tossed && f.t > 0.2);
+    for (const c of characters) {
+      if (c.spec === config.models[0]) c.reachFor(coming ? 2.3 : sinceToss < 0.2 ? 1.35 : 0); // up to catch, then a swing across
+      else c.reachFor(crossing || sinceCatch < 0.12 ? 1.75 : 0);
+    }
   }
 
   function clearChops() {
@@ -1110,8 +1177,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     },
     collect(chop) {
       falling = falling.filter((s) => s !== chop);
-      const near = [...config.models].sort((a, b) => Math.abs(a.run.x - chop.position.x) - Math.abs(b.run.x - chop.position.x))[0];
-      flying.push({ chop, from: chop.position.clone(), to: new THREE.Vector3(near.run.x, near.height * 0.62, near.run.z), t: 0 });
+      flying.push({ chop, from: chop.position.clone(), tossed: false, t: 0 });
     },
     reset() {
       clearChops();

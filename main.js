@@ -4,8 +4,8 @@
    2027 is the lunar year of the sheep, goat and lamb; the Lamb is also
    Christ, "our Passover lamb", and Revelation's wedding supper of the
    Lamb is the banquet everyone is invited to. Garrosh + Butcher run
-   down a snowy road; each of the 27 lamb chops lights the road and
-   lifts the moon ahead. At the end they stand, heads bowed, before the
+   down a snowy road; Garrosh catches each of the 27 lamb chops and
+   tosses it to Butcher, which lights the road and lifts the moon. At the end they stand, heads bowed, before the
    Lamb laid down on the altar, as Christ died for all; then comes the
    blessing and "Come and eat". Everything theme-shaped is in CONFIG.
 
@@ -13,7 +13,7 @@
    outside dependencies, so the greeting still works if 3D cannot load.
    The 3D world is in scene.js.
    ============================================================ */
-import { createSound } from "./sound.js?v=10";
+import { createSound } from "./sound.js?v=11";
 
 const CONFIG = {
   // Rebuilt from the 2026 models, see README.
@@ -125,7 +125,7 @@ function startGame() {
 
 /* ---------- 3D world (optional: the greeting stands without it) ---------- */
 try {
-  const { createWorld } = await import("./scene.js?v=10");
+  const { createWorld } = await import("./scene.js?v=11");
   world = createWorld({
     canvas: $("c"),
     config: CONFIG,
