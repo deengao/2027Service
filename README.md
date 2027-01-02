@@ -8,7 +8,7 @@ Sequel to [2026Service](https://deengao.github.io/2026Service/): same Garrosh + 
 
 - `main.js` — words, game state and `CONFIG` (verses, goal, models, button link). No dependencies, so the greeting still shows if 3D cannot load
 - `scene.js` — the Three.js world, in two parts:
-  - **The run:** Garrosh + Butcher run down a snowy road toward the moon, seen from behind as in 2026. Each lamb chop lights more road lanterns and lifts the moon
+  - **The run:** Garrosh + Butcher run down a snowy road toward the moon, seen from behind as in 2026. Tap a falling lamb chop and Garrosh catches it and tosses it to Butcher; each catch lights more road lanterns and lifts the moon
   - **The Lamb:** after the last chop, a flash of light. The Lamb lies on an altar before the cross, as Christ died for all, with bread and cup beside it; Garrosh + Butcher stand with heads bowed as the full moon rises. A quiet moment with Revelation 5:12, then “Come and eat” and fireworks
   - `SHOTS` sets the camera and moon for each part; the camera fits the scene into the space the text leaves free, on any screen shape
 - `sound.js` — the 2026 music and a chime per lamb chop. Starts on the first tap (browsers require one); the corner button mutes it and the choice is remembered
