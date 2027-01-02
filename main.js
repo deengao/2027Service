@@ -13,7 +13,7 @@
    outside dependencies, so the greeting still works if 3D cannot load.
    The 3D world is in scene.js.
    ============================================================ */
-import { createSound } from "./sound.js?v=12";
+import { createSound } from "./sound.js?v=13";
 
 const CONFIG = {
   // Rebuilt from the 2026 models, see README.
@@ -27,14 +27,14 @@ const CONFIG = {
   // Draft arc: the Lamb comes -> dies for us -> is our Passover -> invites us to eat -> blesses.
   // Check the wording against your preferred translation.
   verses: [
-    { ref: "JOHN 1:29", line: "Look, the Lamb of God, who takes away the sin of the world!" },
-    { ref: "ROMANS 5:8", line: "While we were still sinners, Christ died for us." },
-    { ref: "1 CORINTHIANS 5:7", line: "For Christ, our Passover lamb, has been sacrificed." },
-    { ref: "REVELATION 19:9", line: "Blessed are those who are invited to the wedding supper of the Lamb!" },
-    { ref: "NUMBERS 6:24-25", line: "The LORD bless you and keep you; the LORD make his face shine on you." },
+    { ref: "John 1:29", line: "Look, the Lamb of God, who takes away the sin of the world!" },
+    { ref: "Romans 5:8", line: "While we were still sinners, Christ died for us." },
+    { ref: "1 Corinthians 5:7", line: "For Christ, our Passover lamb, has been sacrificed." },
+    { ref: "Revelation 19:9", line: "Blessed are those who are invited to the wedding supper of the Lamb!" },
+    { ref: "Numbers 6:24-25", line: "The LORD bless you and keep you; the LORD make his face shine on you." },
   ],
   // Shown alone while the moon rises over the altar.
-  finalVerse: { ref: "REVELATION 5:12", line: "Worthy is the Lamb, who was slain." },
+  finalVerse: { ref: "Revelation 5:12", line: "Worthy is the Lamb, who was slain." },
   verseMs: 5200,
   music: "assets/music.mp3", // same tune as the 2026 site
   // Link for the "Find Eat in HOTS" button. The button stays hidden while this is empty.
@@ -61,7 +61,6 @@ function startVerses() {
   verseTimer = setInterval(next, CONFIG.verseMs);
   next();
 }
-startVerses();
 
 const sound = createSound({ button: $("sound"), src: CONFIG.music });
 
@@ -81,6 +80,8 @@ let count = 0;
 function setCount(n) {
   count = n;
   $("countNum").textContent = n;
+  $("hint").style.setProperty("--done", n / CONFIG.goal);
+  $("hint").classList.toggle("isKnown", n >= 4); // by then they know what to do
 }
 
 function setVictory(on) {
@@ -93,12 +94,25 @@ function collect(chop) {
   if (!chop || count >= CONFIG.goal) return;
   world.collect(chop);
   setCount(count + 1);
-  sound.collect(count);
+}
+
+/* ---------- title screen -> the run ---------- */
+function setStage(name) {
+  $("game").dataset.stage = name; // "title" or "play"; styles.css lays the text out for each
+}
+
+function begin() {
+  show("begin", false);
+  setStage("play");
+  show("hint", true);
+  world.begin();
+  sound.bell();
+  startVerses();
 }
 
 function startGame() {
   $("goalNum").textContent = `/${CONFIG.goal}`;
-  show("hint", true);
+  $("begin").addEventListener("click", begin);
 
   addEventListener("pointerdown", (e) => {
     if (!e.target.closest("button, a")) collect(world.chopNear(e.clientX, e.clientY));
@@ -125,29 +139,35 @@ function startGame() {
 
 /* ---------- 3D world (optional: the greeting stands without it) ---------- */
 try {
-  const { createWorld } = await import("./scene.js?v=12");
+  const { createWorld } = await import("./scene.js?v=13");
   world = createWorld({
     canvas: $("c"),
     config: CONFIG,
     freeRegion,
     onProgress(fraction) {
-      const pct = Math.round(fraction * 100);
-      $("loaderText").textContent = `Garrosh & Butcher are on their way… ${pct}%`;
-      $("loaderBar").style.width = `${pct}%`;
+      $("begin").style.setProperty("--done", fraction);
     },
     onModelsSettled(failed) {
-      show("loader", false);
+      $("begin").disabled = false;
+      $("begin").textContent = "Begin";
       if (failed.length) {
-        $("notice").textContent = `${failed.join(" & ")} got lost in the snow — the feast goes on.`;
+        $("notice").textContent = `${failed.join(" & ")} could not load. You can still play.`;
         show("notice", true);
       }
-      world.layout(); // the footer just changed height
+    },
+    onCatch(n) {
+      sound.collect(n);
+      navigator.vibrate?.(12);
+    },
+    onFirework() {
+      sound.firework();
     },
     onFinale() { // the last chop: a flash of light, then the Lamb under the moon
       show("hint", false);
       clearInterval(verseTimer);
       showVerse(CONFIG.finalVerse);
       $("flash").classList.add("isOn");
+      sound.bell();
     },
     onArrived() {
       show("play", false);
@@ -158,8 +178,10 @@ try {
   startGame();
 } catch (e) {
   console.error("3D scene unavailable:", e);
-  show("loader", false);
+  show("begin", false);
   show("c", false);
-  $("notice").textContent = "3D isn’t available on this device, but the greeting is still for you.";
+  setStage("play");
+  startVerses();
+  $("notice").textContent = "This device can’t show the 3D scene, but the greeting is still for you.";
   show("notice", true);
 }

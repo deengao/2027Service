@@ -1,6 +1,10 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
@@ -138,8 +142,21 @@ function makeBackdrop() {
   });
   g.add(new THREE.Mesh(
     new THREE.SphereGeometry(90, 24, 24),
-    new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: sky, side: THREE.BackSide, fog: false, depthWrite: false })
   ));
+
+  const STARS = 900, at = new Float32Array(STARS * 3), shade = new Float32Array(STARS * 3);
+  for (let i = 0; i < STARS; i++) {
+    const turn = rand(-1.5, 1.5), lift = Math.random() ** 1.4 * 1.1 + 0.03, b = Math.random() ** 3 * 0.95 + 0.12;
+    at.set([Math.sin(turn) * Math.cos(lift) * 84, Math.sin(lift) * 84, -Math.cos(turn) * Math.cos(lift) * 84], i * 3);
+    shade.set(Math.random() < 0.25 ? [b, b * 0.86, b * 0.68] : [b * 0.82, b * 0.9, b], i * 3);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute("position", new THREE.BufferAttribute(at, 3));
+  starGeo.setAttribute("color", new THREE.BufferAttribute(shade, 3));
+  g.add(new THREE.Points(starGeo, new THREE.PointsMaterial({
+    map: softDot(), size: 0.62, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  })));
 
   const ground = mesh(new THREE.CircleGeometry(85, 64), std(0x6a7fae, { roughness: 1, bumpMap: snowBumps(), bumpScale: 1.5 }));
   ground.rotation.x = -Math.PI / 2;
@@ -196,16 +213,17 @@ function makeBackdrop() {
 const MOON_Z = -55;
 function makeMoon(src) {
   const g = new THREE.Group();
+  let loaded = false;
   // NASA's map of the real near side; until it arrives, a plain warm disc
   const disc = new THREE.Mesh(
     new THREE.CircleGeometry(1, 96),
-    new THREE.MeshBasicMaterial({ color: 0xe2c68c, transparent: true, fog: false, toneMapped: false })
+    new THREE.MeshBasicMaterial({ color: 0xf2d9a2, transparent: true, fog: false })
   );
   new THREE.TextureLoader().load(src, (map) => {
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;
     disc.material.map = map;
-    disc.material.color.set(0xffffff);
+    loaded = true;
     disc.material.needsUpdate = true;
   });
   const glow = halo(0xffe2a8, 5.2);
@@ -215,7 +233,9 @@ function makeMoon(src) {
   g.add(glow, disc);
   return {
     group: g,
-    place(camera, y, radius) {
+    place(camera, y, radius, brightness) {
+      if (loaded) disc.material.color.setScalar(brightness);
+      glow.material.opacity = 0.42 * brightness ** 3;
       const reach = (camera.position.z - MOON_Z) / camera.position.z;
       g.position.set(0, camera.position.y + (y - camera.position.y) * reach, MOON_Z);
       g.scale.setScalar(radius * reach);
@@ -449,9 +469,28 @@ function makeAltar() {
   lamb.scale.setScalar(1.28);
   g.add(lamb);
   const light = halo(0xffdca0, 4.4);
-  light.material.opacity = 0.3;
+  light.material.opacity = 0.1;
   light.position.set(0, ALTAR_Y + 0.5, -0.45);
   g.add(light);
+
+  // a shaft of light that comes down on the Lamb
+  const beam = canvasTexture(128, 256, (c) => {
+    const px = c.createImageData(128, 256);
+    for (let y = 0; y < 256; y++) {
+      const half = 0.16 + 0.3 * (y / 255); // widens on the way down
+      const along = Math.min(1, y / 90) * (1 - Math.max(0, (y - 215) / 40));
+      for (let x = 0; x < 128; x++) {
+        const across = Math.max(0, 1 - Math.abs(x / 127 - 0.5) / half);
+        px.data.set([255, 255, 255, 255 * along * across ** 1.6], (y * 128 + x) * 4);
+      }
+    }
+    c.putImageData(px, 0, 0);
+  });
+  const shaft = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.4), new THREE.MeshBasicMaterial({
+    map: beam, color: 0xffe3a8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  shaft.position.set(0, ALTAR_Y + 2.45, -0.78); // behind the cross, so cross and Lamb stay clear
+  g.add(shaft);
 
   // the bread and the cup
   g.add(mesh(new THREE.SphereGeometry(0.15, 24, 16).scale(1, 0.55, 0.9), std(0xc98a3f), 0.9, ALTAR_Y + 0.08, 0.4));
@@ -472,7 +511,7 @@ function makeAltar() {
     return flame;
   });
   g.position.set(0, 0, -0.75);
-  return { group: g, flames };
+  return { group: g, flames, shaft };
 }
 
 function makeLamb(gold) {
@@ -582,6 +621,44 @@ function lambChopGeometry(size) {
 const lambMaterial = (glow = 0) =>
   std(0xffffff, { vertexColors: true, roughness: 0.42, emissive: 0xff8a3a, emissiveIntensity: glow });
 
+/* ---------- small bright particles: snow from their feet, sparks from a catch ---------- */
+function makeSpray(count, size) {
+  const position = new Float32Array(count * 3).fill(-99), color = new Float32Array(count * 3);
+  const bits = Array.from({ length: count }, () => ({ v: new THREE.Vector3(), c: new THREE.Color(), age: 1, life: 1, fall: 0 }));
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(color, 3));
+  const points = new THREE.Points(geo, new THREE.PointsMaterial({
+    map: softDot(), size, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  }));
+  points.frustumCulled = false;
+  let next = 0;
+  return {
+    points,
+    emit(at, { vx = 0, vy = 0, vz = 0, color: c, life, fall }) {
+      const b = bits[next];
+      position.set([at.x, at.y, at.z], next * 3);
+      b.v.set(vx, vy, vz);
+      b.c.set(c);
+      Object.assign(b, { age: 0, life, fall });
+      next = (next + 1) % count;
+    },
+    update(dt) {
+      bits.forEach((b, i) => {
+        if (b.age >= b.life) return;
+        b.age += dt;
+        b.v.y -= b.fall * dt;
+        position[i * 3] += b.v.x * dt;
+        position[i * 3 + 1] = Math.max(0.03, position[i * 3 + 1] + b.v.y * dt);
+        position[i * 3 + 2] += b.v.z * dt;
+        const fade = Math.max(0, 1 - b.age / b.life);
+        color.set([b.c.r * fade, b.c.g * fade, b.c.b * fade], i * 3);
+      });
+      geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true;
+    },
+  };
+}
+
 /* ---------- New Year fireworks ---------- */
 const FIREWORK_COLORS = [0xffd35c, 0xff4a3a, 0xff9a3c, 0xfff1c9, 0x7fd0ff];
 
@@ -594,7 +671,7 @@ function makeFirework(map) {
   geo.setAttribute("color", new THREE.BufferAttribute(color, 3));
   const group = new THREE.Group();
   const mat = new THREE.PointsMaterial({
-    map, size: 0.42, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false,
+    map, size: 0.42, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
   });
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
@@ -638,7 +715,7 @@ function makeFirework(map) {
         }
       }
       geo.attributes.position.needsUpdate = true;
-      mat.opacity = 1 - THREE.MathUtils.smoothstep(age, LIFE * 0.45, LIFE);
+      mat.opacity = Math.min(1, age / 0.22) ** 2 * (1 - THREE.MathUtils.smoothstep(age, LIFE * 0.45, LIFE)); // not while all sparks sit on one point
       flash.scale.setScalar(2 + age * 9);
       flash.material.opacity = Math.max(0, 0.75 - age * 1.6);
       group.visible = age < LIFE;
@@ -726,6 +803,13 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
     .map(([name, amount]) => [bone(name), bone(name).quaternion.clone(), amount]);
   const delta = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0);
   let standing = false, time = Math.sign(spec.feast.x);
+  let planted = ""; // which foot carries the weight; a change is a footfall
+  function watchFeet(onStep) {
+    const left = bone("LeftToeBase").getWorldPosition(l), right = bone("RightToeBase").getWorldPosition(r);
+    const now = left.y < right.y ? "left" : "right";
+    if (planted && now !== planted) onStep(now === "left" ? left : right);
+    planted = now;
+  }
 
   // While running, the arm nearer the partner can be raised on top of the clip:
   // 0 = the clip's own swing, about 1.5 = straight out sideways, more = up high.
@@ -775,6 +859,7 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
     runSpeed,
     stand,
     reachFor(angle) { reachGoal = angle; },
+    pace(speed) { mixer.timeScale = speed; },
     handAt: (out) => hand.getWorldPosition(out),
     run({ x, z }, phase) {
       standing = false;
@@ -783,12 +868,13 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
       holder.position.set(x, 0, z);
       holder.rotation.y = DOWN_THE_ROAD;
     },
-    update(dt) {
+    update(dt, onStep) {
       time += dt;
       if (!standing) {
         dropArm();
         mixer.update(dt);
         raiseArm(dt);
+        watchFeet(onStep);
         return;
       }
       for (const [b, rest, amount] of breath) {
@@ -802,13 +888,14 @@ function makeCharacter(gltf, spec, { reflections, anisotropy }) {
 // What the camera must fit in, how high it stands (which is also where the
 // horizon falls), and the moon: low = start, high = fully risen.
 const SHOTS = {
-  run: { halfWidth: 2.9, height: 4.9, midY: 2.15, cameraY: 2.9, moon: { low: 1.9, high: 3.7, radius: 0.95 } },
-  feast: { halfWidth: 3.75, height: 7, midY: 3.05, cameraY: 2.05, moon: { low: -1.5, high: 4.05, radius: 2.4 } },
+  run: { halfWidth: 2.9, height: 4.9, midY: 2.15, cameraY: 2.9, moon: { low: 1.9, high: 3.7, radius: 0.95, brightness: 1.15 } },
+  feast: { halfWidth: 3.75, height: 7, midY: 3.05, cameraY: 2.05, moon: { low: -1.5, high: 4.05, radius: 2.4, brightness: 0.72 } },
 };
+const SWEEP_SECONDS = 3.2;
 const FLASH_SECONDS = 0.5; // the light covers the screen, then the feast is revealed
 const MOON_SECONDS = 6; // a quiet moment before the words and the fireworks
 
-export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSettled, onFinale, onArrived }) {
+export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSettled, onCatch, onFirework, onFinale, onArrived }) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -847,6 +934,9 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   feastSet.add(makeForest(), gate.group, altar.group);
   scene.add(runSet, feastSet);
 
+  const snowSpray = makeSpray(260, 0.3), sparks = makeSpray(90, 0.16);
+  scene.add(snowSpray.points, sparks.points);
+
   const fireworks = Array.from({ length: 6 }, () => makeFirework(softGlow()));
   fireworks.forEach((f) => scene.add(f.group));
 
@@ -863,11 +953,20 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   scene.add(snow);
 
   let mode = "run"; // or "feast"
+  let sweep = 0; // 0 = title screen, then the camera sweeps up over SWEEP_SECONDS
+  let started = false; // false while the title screen shows
   let collected = 0, finale = null; // finale: seconds since the last chop landed
 
   /* ----- camera: fit the action into the space the text leaves free ----- */
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 200);
   const view = { dist: 0, x: 0, y: 0, cameraY: 0 }, target = { ...view };
+
+  // The glow: bright things (moon, lanterns, flames, fireworks) bleed light, as they do to the eye.
+  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.4, 0.75, 0.86));
+  composer.addPass(new OutputPass());
+  let bloom = true;
 
   function applyView() {
     camera.position.set(0, view.cameraY, view.dist); // level, so posts and pillars stay upright
@@ -875,6 +974,20 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     camera.updateMatrixWorld();
     scene.fog.near = view.dist + 5;
     scene.fog.far = view.dist + 34;
+  }
+
+  // The title screen: low behind their heels, the moon ahead.
+  const titleView = () => ({ dist: 8.6, x: 0, y: innerHeight * -0.2, cameraY: 0.62 });
+  function moveCamera(dt) {
+    if (mode === "run" && sweep < 1) {
+      const from = titleView(), k = THREE.MathUtils.smootherstep(sweep, 0, 1);
+      for (const key in view) view[key] = THREE.MathUtils.lerp(from[key], target[key], k);
+    } else {
+      // at the altar the camera draws near slowly; elsewhere it just keeps up with the layout
+      const rate = mode === "feast" ? 0.55 : 4;
+      for (const key in view) view[key] += (target[key] - view[key]) * (1 - Math.exp(-rate * dt));
+    }
+    applyView();
   }
 
   function layout({ snap = false } = {}) {
@@ -891,6 +1004,8 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   function resize() {
     camera.aspect = innerWidth / innerHeight;
     renderer.setSize(innerWidth, innerHeight, false);
+    composer.setPixelRatio(pixelRatio);
+    composer.setSize(innerWidth, innerHeight);
     layout({ snap: true });
   }
 
@@ -969,7 +1084,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
 
   function updateChops(dt) {
     spawnTimer -= dt;
-    if (mode === "run" && finale === null && spawnTimer <= 0 && falling.length < 9) {
+    if (mode === "run" && finale === null && sweep > 0.55 && spawnTimer <= 0 && falling.length < 9) {
       spawnChop();
       spawnTimer = 0.6;
     }
@@ -1019,6 +1134,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       if (k < 1) return true;
       scene.remove(chop);
       sinceCatch = 0;
+      strikeSparks(butcherHand);
       land();
       return false;
     });
@@ -1038,6 +1154,7 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
   function land() {
     collected++;
     roadside.light(collected);
+    onCatch(collected);
     if (collected < config.goal) return;
     finale = 0;
     onFinale();
@@ -1052,22 +1169,42 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
       clearChops();
       moonY = SHOTS.feast.moon.low;
       setMode("feast");
+      if (!calm) {
+        view.dist *= 1.5;
+        view.cameraY = 1.5;
+      }
     }
     if (passed(FLASH_SECONDS + MOON_SECONDS)) onArrived();
   }
 
   /* ----- loop ----- */
-  // Start at full sharpness and step down only if this device cannot keep up.
+  // Start with everything on; step down only if this device cannot keep up:
+  // first some sharpness, then the glow, then more sharpness.
   let sampled = 0, frames = 0;
   function adaptResolution(seconds) {
     if (seconds > 1 || characters.length < config.models.length) return; // tab was hidden, or still loading
     sampled += seconds;
     if (++frames < 50) return;
-    if (sampled / frames > 1 / 40 && pixelRatio > 1) {
-      pixelRatio = Math.max(1, pixelRatio * 0.8);
+    if (sampled / frames > 1 / 40) {
+      if (pixelRatio > 1.5) pixelRatio = Math.max(1.5, pixelRatio * 0.8);
+      else if (bloom) bloom = false;
+      else pixelRatio = Math.max(1, pixelRatio * 0.8);
       renderer.setPixelRatio(pixelRatio);
+      composer.setPixelRatio(pixelRatio);
     }
     sampled = frames = 0;
+  }
+
+  function kickSnow(foot) {
+    for (let i = 0; i < 16; i++) {
+      snowSpray.emit(foot, { vx: rand(-0.9, 0.9), vy: rand(0.9, 2.6), vz: rand(0.6, 2.8), color: 0xb4c6f0, life: rand(0.4, 0.85), fall: 6.5 });
+    }
+  }
+  function strikeSparks(at) {
+    for (let i = 0; i < 22; i++) {
+      const a = rand(0, 6.28), v = rand(0.8, 3);
+      sparks.emit(at, { vx: Math.cos(a) * v, vy: Math.sin(a) * v + 0.8, vz: rand(-1, 1), color: i % 3 ? 0xffb545 : 0xfff0c0, life: rand(0.3, 0.8), fall: 3.5 });
+    }
   }
 
   const clock = new THREE.Clock();
@@ -1078,7 +1215,10 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     if (mode !== "feast" || finale < FLASH_SECONDS + MOON_SECONDS || (nextFirework -= dt) > 0) return;
     nextFirework = rand(0.35, 0.8);
     const r = freeRegion();
-    fireworks.find((f) => f.idle)?.burst(worldAt(rand(r.left + 30, r.right - 30), rand(20, innerHeight * 0.34), -9));
+    const rocket = fireworks.find((f) => f.idle);
+    if (!rocket) return;
+    onFirework();
+    rocket.burst(worldAt(rand(r.left + 30, r.right - 30), rand(20, innerHeight * 0.34), -9));
   }
 
   renderer.setAnimationLoop(() => {
@@ -1089,24 +1229,30 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
     const ease = 1 - Math.exp(-4 * dt);
 
     updateFinale(dt);
-    for (const k in view) view[k] += (target[k] - view[k]) * ease;
-    applyView();
-    characters.forEach((c) => c.update(dt));
+    if (started) sweep = Math.min(1, sweep + dt / SWEEP_SECONDS);
+    moveCamera(dt);
+    const pace = mode === "run" ? 0.94 + glow * 0.36 : 1; // they quicken as the moon climbs
+    for (const c of characters) {
+      c.pace(pace);
+      c.update(dt, kickSnow);
+    }
+    snowSpray.update(dt);
+    sparks.update(dt);
     updateChops(dt);
 
     const share = collected / config.goal;
     glow += (share - glow) * ease;
 
     // the moon climbs with every chop; at the feast it rises in full
-    const { low, high, radius } = SHOTS[mode].moon;
+    const { low, high, radius, brightness } = SHOTS[mode].moon;
     const moonGoal = mode === "run" ? low + share * (high - low) : high;
     moonY = calm ? moonGoal : moonY + (moonGoal - moonY) * (1 - Math.exp(-(mode === "run" ? 1.5 : 0.95) * dt));
-    moon.place(camera, moonY, radius);
+    moon.place(camera, moonY, radius, brightness);
     moonlight.intensity = mode === "run" ? 0.9 + glow * 0.7 : 1.9;
     warmLight.intensity = mode === "run" ? 5 + glow * 14 : 20;
 
     if (mode === "run") {
-      if (!calm) distance += dt * runSpeed;
+      if (!calm) distance += dt * runSpeed * pace;
       roadside.scroll(distance);
       backdrop.scroll(distance);
     }
@@ -1121,16 +1267,23 @@ export function createWorld({ canvas, config, freeRegion, onProgress, onModelsSe
         snowPos[i * 3 + 2] = z > 5 ? z - 17 : z;
       }
       snowGeo.attributes.position.needsUpdate = true;
+      altar.shaft.material.opacity = finale === null ? 0 : THREE.MathUtils.smoothstep(finale, 1.6, 4.5) * (0.2 + Math.sin(time * 0.9) * 0.02);
       altar.flames.forEach((f, i) => f.scale.set(1, 1.7 + Math.sin(time * 11 + i * 2) * 0.2, 1));
       gate.lanterns.forEach((l, i) => { l.rotation.z = Math.sin(time * 1.3 + i * 0.7) * 0.07; });
       launchFireworks(dt);
     }
 
-    renderer.render(scene, camera);
+    if (bloom) composer.render();
+    else renderer.render(scene, camera);
   });
 
   return {
     layout,
+    begin() {
+      started = true;
+      if (calm) sweep = 1;
+      layout();
+    },
     chopNear(x, y) {
       let best = null, bestDist = Math.max(TAP_RADIUS, Math.min(innerWidth, innerHeight) * 0.16);
       for (const s of falling) {

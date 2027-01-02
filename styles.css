@@ -1,76 +1,127 @@
+/* Type: Cinzel, cut like a Roman inscription, for the title and the invitation;
+   Cormorant Garamond, a book face, for Scripture and everything read. */
+@font-face { font-family: "Inscription"; src: url("assets/fonts/cinzel-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Book"; src: url("assets/fonts/cormorant-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Book"; src: url("assets/fonts/cormorant-500-italic.woff2") format("woff2"); font-weight: 600; font-style: italic; font-display: swap; }
+
+:root {
+  --night: #070b18;
+  --parchment: #f7ebcd;
+  --gold: #ecc873;
+  --gold-deep: #b9852f;
+  --lantern: #e8432a;
+}
+
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #070b18; }
-body { font-family: Georgia, "Times New Roman", serif; color: #f5e7c1; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); }
+body { font: 600 19px/1.35 "Book", Georgia, serif; color: var(--parchment); -webkit-tap-highlight-color: transparent; }
 .game { position: fixed; inset: 0; background: linear-gradient(#050815, #0a1228 45%, #24385f); } /* seen if 3D cannot load */
-.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; animation: appear 1.4s ease both; }
+@keyframes appear { from { opacity: 0; } }
 .isHidden { display: none !important; }
-.nowrap { white-space: nowrap; }
 
-/* the flash of light between the road and the feast (see FLASH_SECONDS in scene.js) */
+/* the flash of light between the road and the altar (see FLASH_SECONDS in scene.js) */
 .flash { position: absolute; inset: 0; opacity: 0; pointer-events: none; background: radial-gradient(circle, #fffdf3, #ffe3a1); }
-.flash.isOn { animation: flash 2.2s ease-out; }
-@keyframes flash { 0% { opacity: 0; } 20% { opacity: 1; } 32% { opacity: 1; } 100% { opacity: 0; } }
+.flash.isOn { animation: flash 2.6s ease-out; }
+@keyframes flash { 0% { opacity: 0; } 18% { opacity: 1; } 28% { opacity: 1; } 100% { opacity: 0; } }
 
-/* Text sits in a header and a footer; main.js fits the 3D scene in between. */
+/* ---------- Text sits in a header and a footer; main.js fits the 3D scene in between ---------- */
 .hud { position: absolute; inset: 0; isolation: isolate; pointer-events: none; display: flex; flex-direction: column;
-  justify-content: space-between; text-align: center; text-shadow: 0 2px 12px rgba(4,7,18,.9);
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
-.hud::after { content: ""; position: absolute; inset: auto 0 0; height: 42%; z-index: -1;
-  background: linear-gradient(transparent, rgba(7,11,24,.88) 62%); }
+  justify-content: space-between; text-align: center; text-shadow: 0 1px 14px rgba(4,7,18,.95), 0 0 2px rgba(4,7,18,.6);
+  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.hud::after { content: ""; position: absolute; inset: auto 0 0; height: 38%; z-index: -1;
+  background: linear-gradient(transparent, rgba(7,11,24,.9) 70%); }
+.hud::before { content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity 1.6s ease;
+  background: radial-gradient(ellipse 75% 55% at 50% 42%, transparent 20%, rgba(7,11,24,.78)); }
+[data-stage="title"] .hud::before { opacity: 1; }
 
-.title { margin: 0; font-weight: 400; }
-.title > span { display: block; }
-.titleTop { font-size: clamp(17px, 4.6vw, 28px); letter-spacing: .04em; }
-.titleMain { font-size: clamp(50px, 11vh, 88px); line-height: 1; color: #e8c66a; font-weight: 700; }
-.titleTag { font-size: clamp(15px, 2.8vh, 22px); letter-spacing: .42em; text-indent: .42em; color: #fff; }
-.subtitle { margin-top: 4px; font-style: italic; opacity: .9; }
+.title { margin: 0; font: 600 1em/1 "Inscription", Georgia, serif; }
+.year { color: var(--gold); background: linear-gradient(178deg, #fff2c6 18%, var(--gold) 46%, var(--gold-deep) 58%, #f6dc93 82%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none;
+  filter: drop-shadow(0 2px 10px rgba(4,7,18,.75)); }
+.brand { font-size: 1em; }
+
+/* the title screen: everything centred, the year as large as the screen allows */
+[data-stage="title"] .header { flex: 1; display: flex; flex-direction: column; align-items: center; padding-top: 13vh; }
+[data-stage="title"] .title { display: contents; }
+[data-stage="title"] .title > span { font-family: "Inscription", Georgia, serif; line-height: 1; }
+[data-stage="title"] .greeting { font-size: clamp(21px, 6.6vw, 40px); }
+[data-stage="title"] .year { font-size: min(31vw, 27vh); margin-top: .04em; }
+[data-stage="title"] .brand { font-size: clamp(24px, 7vw, 38px); margin-top: auto; } /* down in the dark of the road, above the button */
+[data-stage="title"] .subtitle { margin: 8px 0 22px; font-size: clamp(20px, 5.4vw, 26px); }
+
+/* playing: one line, so the scene has the screen */
+[data-stage="play"] .header { animation: settle .9s .5s ease both; }
+@keyframes settle { from { opacity: 0; transform: translateY(-10px); } }
+[data-stage="play"] .title { display: flex; justify-content: center; align-items: baseline; gap: .5em; font-size: clamp(16px, 4.5vw, 24px); padding-top: 4px; }
+[data-stage="play"] .year { font-size: 1.75em; }
+[data-stage="play"] .brand { display: none; }
+[data-stage="play"] .subtitle { font-size: 17px; margin-top: 2px; }
+.subtitle { font-style: italic; }
 
 .footer { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.play { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.crawlText { transition: opacity .45s ease; max-width: 40em; min-height: 84px; /* two lines, so the scene holds still */ }
-.ref { font-size: 13px; letter-spacing: .28em; text-indent: .28em; color: #e8c66a; margin-bottom: 6px; }
-.line { font-size: clamp(17px, 4.4vw, 23px); line-height: 1.4; text-wrap: balance; }
+[data-stage="title"] .footer { margin-bottom: 7vh; }
+.play { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+[data-stage="title"] .play { display: none; }
+.crawlText { transition: opacity .45s ease; max-width: 30em; min-height: 88px; /* two lines, so the scene holds still */ }
+.ref { font-style: italic; color: var(--gold); margin-bottom: 2px; }
+.line { font-size: clamp(21px, 5.6vw, 28px); line-height: 1.22; text-wrap: balance; }
 
-.pill { display: flex; align-items: center; gap: 12px; white-space: nowrap; padding: 8px 18px; border-radius: 99px;
-  font-size: 15px; background: rgba(7,11,24,.72); border: 1px solid rgba(245,231,193,.35); }
-.count { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.goal { font-size: 15px; opacity: .75; }
+/* one button look: a lacquered red plaque with a gold edge, like the sign on the gate */
+.plaque { pointer-events: auto; cursor: pointer; position: relative; overflow: hidden; isolation: isolate; min-height: 50px; padding: 12px 30px 11px;
+  font: 600 18px/1.3 "Inscription", Georgia, serif; color: #fff3d2; text-decoration: none; text-shadow: 0 1px 2px rgba(60,0,0,.6);
+  background: linear-gradient(#b3202a, #86101a); border: 1px solid var(--gold); border-radius: 4px;
+  box-shadow: inset 0 0 0 3px #86101a, inset 0 0 0 4px rgba(236,200,115,.55), 0 6px 24px rgba(4,7,18,.6); transition: filter .2s ease, transform .1s ease; }
+.plaque:hover { filter: brightness(1.15); }
+.plaque:active { transform: translateY(1px); }
+.plaque:disabled { cursor: default; filter: saturate(.55) brightness(.75); }
+.plaque::before { content: ""; position: absolute; inset: 0; z-index: -1; transform-origin: left; transform: scaleX(var(--done, 0)); transition: transform .3s ease;
+  background: linear-gradient(90deg, rgba(236,200,115,.15), rgba(236,200,115,.5)); }
+.plaque:not(:disabled)::before { opacity: 0; transition: opacity .6s ease; }
+.plaque.isQuiet { background: rgba(7,11,24,.7); box-shadow: none; }
+#begin { min-width: 210px; }
 
-.status { font-size: 14px; text-wrap: balance; }
-.loader { width: min(78vw, 300px); }
-.bar { height: 4px; margin-top: 8px; border-radius: 99px; background: rgba(245,231,193,.18); overflow: hidden; }
-.barFill { height: 100%; width: 0%; background: #e8c66a; transition: width .25s ease; }
+/* the tally fills with lantern light as meat is caught */
+.tally { position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: baseline; gap: 12px; white-space: nowrap; padding: 7px 20px 8px; border-radius: 99px;
+  background: rgba(7,11,24,.72); border: 1px solid rgba(236,200,115,.45); }
+.tally::before { content: ""; position: absolute; inset: 0; z-index: -1; transform-origin: left; transform: scaleX(var(--done, 0)); transition: transform .5s cubic-bezier(.2,1.4,.4,1);
+  background: linear-gradient(90deg, rgba(232,67,42,.25), rgba(232,67,42,.75)); }
+.count { font: 600 19px/1.2 "Inscription", Georgia, serif; font-variant-numeric: tabular-nums; }
+.how { transition: opacity .5s ease; }
+.tally.isKnown .how { display: none; }
 
-.victory { pointer-events: auto; animation: rise .6s ease both; }
-@keyframes rise { from { opacity: 0; transform: translateY(16px); } }
-.victoryTop { letter-spacing: .4em; text-indent: .4em; color: #e8c66a; font-size: 14px; }
-.victoryMain { font-size: clamp(34px, 9.5vw, 56px); line-height: 1.1; font-weight: 700; margin: 4px 0 6px; }
-.victoryNote { line-height: 1.5; }
+.status { text-wrap: balance; }
+
+.victory { pointer-events: auto; animation: rise 1s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+.victoryTop { font: 600 15px/1.2 "Inscription", Georgia, serif; color: var(--gold); }
+.victoryMain { font: 600 clamp(34px, 10.2vw, 64px)/1.08 "Inscription", Georgia, serif; margin: 5px 0 7px; }
+.victoryNote { line-height: 1.3; }
 .victoryActions { margin-top: 14px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.victoryActions button, .victoryActions a { cursor: pointer; font: inherit; font-size: 16px; min-height: 44px;
-  padding: 10px 22px; border-radius: 99px; border: 1px solid #e8c66a; text-decoration: none; }
-.victoryActions button { background: #e8c66a; color: #231a05; }
-.victoryActions a { background: transparent; color: #f5e7c1; }
-.victoryActions :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
-.sound { position: absolute; top: calc(max(16px, env(safe-area-inset-top)) + 30px); right: max(12px, env(safe-area-inset-right));
-  width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 19px; line-height: 1; color: inherit; cursor: pointer;
-  pointer-events: auto; background: rgba(7,11,24,.6); border: 1px solid rgba(245,231,193,.35); }
-.sound:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.sound { position: absolute; z-index: 1; top: max(12px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
+  width: 44px; height: 44px; padding: 11px; border: 0; border-radius: 50%; color: var(--parchment); background: rgba(7,11,24,.45); cursor: pointer; pointer-events: auto; }
+.sound svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sound .waves, .sound[aria-pressed="true"] .mute { display: none; }
+.sound[aria-pressed="true"] .waves { display: block; }
+:is(.plaque, .sound):focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
 /* phones on their side: text in a left column, scene on the right */
 @media (max-height: 500px) and (orientation: landscape) {
-  .hud::after { inset: 0 auto 0 0; width: 60%; height: auto; background: linear-gradient(90deg, rgba(7,11,24,.85) 45%, transparent); }
-  .header, .footer { width: 40vw; }
-  .titleTop { font-size: 16px; }
-  .titleMain { font-size: 44px; }
-  .line { font-size: 16px; }
-  .victoryMain { font-size: 28px; }
-  .victoryNote { font-size: 14px; }
+  [data-stage="title"] .header { padding-top: 0; }
+  [data-stage="title"] .subtitle { margin: 4px 0 10px; }
+  [data-stage="title"] .year { font-size: 36vh; }
+  [data-stage="title"] .footer { margin-bottom: 0; }
+  [data-stage="play"] .hud::after { inset: 0 auto 0 0; width: 58%; height: auto; background: linear-gradient(90deg, rgba(7,11,24,.88) 45%, transparent); }
+  [data-stage="play"] :is(.header, .footer) { width: 40vw; }
+  [data-stage="play"] .title { font-size: 15px; }
+  .line { font-size: 21px; }
+  .victoryMain { font-size: 30px; }
+  .victoryNote { font-size: 17px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .victory { animation: none; }
-  .crawlText, .barFill { transition: none; }
+  .canvas, .victory, [data-stage="play"] .header { animation: none; }
+  .crawlText, .plaque, .plaque::before, .tally::before, .hud::before { transition: none; }
 }
